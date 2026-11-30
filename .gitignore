@@ -480,3 +480,9 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+#thêm
+client/dist/
+
+# Local QA tools and temporary test artifacts
+/tests/local-qa/
