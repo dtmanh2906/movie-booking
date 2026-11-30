@@ -20,6 +20,7 @@ using CinemaBooking.Application.Cinemas;
 using CinemaBooking.Application.Rooms;
 using CinemaBooking.Application.Showtimes;
 using CinemaBooking.Application.PublicCatalog;
+using CinemaBooking.Application.Seats;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -86,6 +87,9 @@ builder.Services.AddScoped<ICinemaService, CinemaService>();
 builder.Services.AddScoped<IRoomService, RoomService>();
 builder.Services.AddScoped<IShowtimeService, ShowtimeService>();
 builder.Services.AddScoped<IPublicCatalogService, PublicCatalogService>();
+builder.Services.AddScoped<ISeatMapService, SeatMapService>();
+builder.Services.AddSingleton(TimeProvider.System);
+
 // Lấy cấu hình JWT
 var jwt = builder.Configuration
     .GetSection(JwtOptions.SectionName)
