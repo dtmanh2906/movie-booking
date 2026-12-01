@@ -21,12 +21,50 @@ using CinemaBooking.Application.Rooms;
 using CinemaBooking.Application.Showtimes;
 using CinemaBooking.Application.PublicCatalog;
 using CinemaBooking.Application.Seats;
+using CinemaBooking.Application.Bookings;
+using CinemaBooking.Api.Extensions;
+using Microsoft.Data.SqlClient;
 
 var builder = WebApplication.CreateBuilder(args);
 
-var connectionString = builder.Configuration.GetConnectionString("DefaultConnection")
+var connectionString = builder.Configuration
+    .GetConnectionString("DefaultConnection")
     ?? throw new InvalidOperationException(
         "Connection string 'DefaultConnection' was not found.");
+
+// Bảo vệ database khi chạy kiểm thử
+if (builder.Environment.IsEnvironment("Testing"))
+{
+    var connectionBuilder =
+        new SqlConnectionStringBuilder(connectionString);
+
+    if (!string.Equals(
+        connectionBuilder.InitialCatalog,
+        "CinemaBookingTest",
+        StringComparison.OrdinalIgnoreCase))
+    {
+        throw new InvalidOperationException(
+            "Môi trường Testing chỉ được sử dụng CinemaBookingTest.");
+    }
+
+    // Chặn cả đích dự phòng để migration kiểm thử không chạm SQL Server khác.
+    string[] localServers =
+    [
+        "localhost,1433",
+        "127.0.0.1,1433",
+        "tcp:127.0.0.1,1433"
+    ];
+
+    if (!localServers.Contains(
+        connectionBuilder.DataSource,
+        StringComparer.OrdinalIgnoreCase)
+        || !string.IsNullOrEmpty(connectionBuilder.FailoverPartner)
+        || !string.IsNullOrEmpty(connectionBuilder.AttachDBFilename))
+    {
+        throw new InvalidOperationException(
+            "Môi trường Testing chỉ được kết nối SQL Server local.");
+    }
+}
 
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseSqlServer(connectionString));
@@ -88,6 +126,7 @@ builder.Services.AddScoped<IRoomService, RoomService>();
 builder.Services.AddScoped<IShowtimeService, ShowtimeService>();
 builder.Services.AddScoped<IPublicCatalogService, PublicCatalogService>();
 builder.Services.AddScoped<ISeatMapService, SeatMapService>();
+builder.Services.AddScoped<IBookingService, BookingService>();
 builder.Services.AddSingleton(TimeProvider.System);
 
 // Lấy cấu hình JWT
@@ -156,10 +195,10 @@ builder.Services.AddCors(options =>
 
 var app = builder.Build();
 
-// Bắt và xử lý exception từ những middleware phía sau
+// Xử lý exception toàn cục
 app.UseExceptionHandler();
 
-// Configure the HTTP request pipeline.
+// Cấu hình tài liệu API
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
@@ -168,42 +207,22 @@ if (app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 
-// Cho phép frontend gọi API
 app.UseCors(CorsPolicy);
 
-// Xác thực JWT
 app.UseAuthentication();
 
-// Kiểm tra quyền
 app.UseAuthorization();
 
 app.MapControllers();
 
-// Chỉ tạo dữ liệu mẫu trong môi trường Development
-if (app.Environment.IsDevelopment())
+// Khởi tạo database trong môi trường Development và Testing
+if (app.Environment.IsDevelopment() ||
+    app.Environment.IsEnvironment("Testing"))
 {
-    // Tạo một phạm vi sử dụng dịch vụ (Scope)
-    using var scope = app.Services.CreateScope();
-
-    // Lấy AppDbContext từ Dependency Injection
-    var db = scope.ServiceProvider
-        .GetRequiredService<AppDbContext>();
-
-    // Tạo dữ liệu mẫu
-    await DbSeeder.SeedAsync(db);
-
-    // Khởi tạo vai trò Admin, Customer và tài khoản Admin mẫu
-    await IdentitySeeder.SeedAsync(
-        scope.ServiceProvider
-            .GetRequiredService<RoleManager<IdentityRole<int>>>(),
-
-        scope.ServiceProvider
-            .GetRequiredService<UserManager<User>>(),
-
-        "admin@cinema.local",
-
-        builder.Configuration["Seed:AdminPassword"]
-    );
+    await app.InitializeDatabaseAsync();
 }
 
 app.Run();
+
+// Cho phép project test truy cập Program
+public partial class Program { }

@@ -5,4 +5,7 @@
     <Project Path="src/CinemaBooking.Domain/CinemaBooking.Domain.csproj" />
     <Project Path="src/CinemaBooking.Infrastructure/CinemaBooking.Infrastructure.csproj" />
   </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/CinemaBooking.Tests/CinemaBooking.Tests.csproj" />
+  </Folder>
 </Solution>
