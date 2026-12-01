@@ -13,9 +13,10 @@ public static class DbSeeder
         // Danh sách thể loại phim mẫu
         string[] genreNames =
         [
-            "Action",
-            "Comedy",
-            "Drama"
+        "Action",
+        "Comedy",
+        "Drama",
+        "Horror"
         ];
 
         foreach (var name in genreNames)
@@ -422,9 +423,6 @@ public static class DbSeeder
                 }
             }
         }
-
-        // Giữ lại dòng SaveChangesAsync có sẵn bên dưới
-        await db.SaveChangesAsync(cancellationToken);
 
         await db.SaveChangesAsync(cancellationToken);
     }
