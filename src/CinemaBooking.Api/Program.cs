@@ -23,6 +23,7 @@ using CinemaBooking.Application.PublicCatalog;
 using CinemaBooking.Application.Seats;
 using CinemaBooking.Application.Bookings;
 using CinemaBooking.Api.Extensions;
+using CinemaBooking.Api.BackgroundServices;
 using Microsoft.Data.SqlClient;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -127,6 +128,8 @@ builder.Services.AddScoped<IShowtimeService, ShowtimeService>();
 builder.Services.AddScoped<IPublicCatalogService, PublicCatalogService>();
 builder.Services.AddScoped<ISeatMapService, SeatMapService>();
 builder.Services.AddScoped<IBookingService, BookingService>();
+builder.Services.AddScoped<IBookingExpiryService, BookingExpiryService>();
+builder.Services.AddHostedService<ExpiredBookingReleaser>();
 builder.Services.AddSingleton(TimeProvider.System);
 
 // Lấy cấu hình JWT
