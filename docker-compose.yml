@@ -30,6 +30,7 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: Development
       ASPNETCORE_HTTP_PORTS: "8080"
+      Booking__ExpiryScanSeconds: ${Booking__ExpiryScanSeconds:-30}
       ConnectionStrings__DefaultConnection: "Server=sqlserver,1433;Database=CinemaBookingDb;User Id=sa;Password=${MSSQL_SA_PASSWORD:?Set password in .env};TrustServerCertificate=True"
 
       # Cau hinh JWT

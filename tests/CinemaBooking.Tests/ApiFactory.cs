@@ -88,6 +88,9 @@ public class ApiFactory : WebApplicationFactory<Program>
 
                     ["Jwt:Audience"] = "CinemaBookingTest",
 
+                    // Tránh worker tự quét trong khi các test đang sắp xếp dữ liệu.
+                    ["Booking:ExpiryScanSeconds"] = "3600",
+
                     ["Seed:AdminPassword"] = "Test@" + Guid.NewGuid().ToString("N") + "aA1!"
                 });
         });
