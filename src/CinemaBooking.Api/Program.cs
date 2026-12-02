@@ -99,7 +99,11 @@ builder.Services.AddControllers(options =>
 });
 
 // Learn more about configuring OpenAPI at https://aka.ms/aspnet/openapi
-builder.Services.AddOpenApi();
+builder.Services.AddOpenApi(options =>
+{
+    options.AddDocumentTransformer<BearerSecurityTransformer>();
+    options.AddOperationTransformer<BearerSecurityTransformer>();
+});
 
 // Đọc cấu hình JWT từ appsettings và User Secrets
 builder.Services.Configure<JwtOptions>(

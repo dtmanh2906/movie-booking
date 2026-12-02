@@ -21,3 +21,21 @@ public class SeatsUnavailableException : Exception
         SeatIds = seatIds;
     }
 }
+
+// Đơn không tồn tại hoặc không thuộc người gọi: HTTP 404
+public class BookingNotFoundException : Exception
+{
+    public BookingNotFoundException()
+        : base("Không tìm thấy đơn hàng.")
+    {
+    }
+}
+
+// Trạng thái đơn không cho phép thực hiện thao tác: HTTP 409
+public class BookingStateException : Exception
+{
+    public BookingStateException(string message)
+        : base(message)
+    {
+    }
+}

@@ -4,6 +4,7 @@ using CinemaBooking.Domain.Enums;
 using CinemaBooking.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Data.SqlClient;
+using CinemaBooking.Application.Common;
 
 namespace CinemaBooking.Infrastructure.Services;
 
@@ -225,6 +226,232 @@ public class BookingService : IBookingService
             );
         });
     }
+
+
+    public async Task<PagedResult<BookingSummaryDto>> GetMyBookingsAsync(
+        int userId,
+        int page,
+        int pageSize,
+        CancellationToken ct = default)
+    {
+        // 1. Chuẩn hóa tham số phân trang
+        page = Math.Max(1, page);
+        pageSize = Math.Clamp(pageSize, 1, 50);
+
+        // 2. Chỉ truy vấn đơn thuộc người dùng hiện tại
+        var query = _db.Bookings
+            .AsNoTracking()
+            .Where(b => b.UserId == userId);
+
+        // 3. Đếm tổng số đơn của người dùng
+        var totalCount = await query.CountAsync(ct);
+
+        var result = new PagedResult<BookingSummaryDto>
+        {
+            Page = page,
+            PageSize = pageSize,
+            TotalCount = totalCount
+        };
+
+        // Tránh tràn số khi người dùng truyền page quá lớn
+        var offset = ((long)page - 1) * pageSize;
+
+        if (offset >= totalCount)
+        {
+            return result;
+        }
+
+        // 4. Phân trang và chỉ lấy dữ liệu cần thiết
+        var bookings = await query
+            .OrderByDescending(b => b.BookingTime)
+            .ThenByDescending(b => b.Id)
+            .Skip((int)offset)
+            .Take(pageSize)
+            .Select(b => new
+            {
+                b.Id,
+                b.BookingCode,
+                MovieTitle = b.Showtime.Movie.Title,
+                CinemaName = b.Showtime.Room.Cinema.Name,
+                b.Showtime.StartTime,
+                b.Status,
+                b.ExpiresAt,
+                b.TotalAmount,
+                SeatCount = b.BookingDetails.Count(),
+                b.BookingTime
+            })
+            .ToListAsync(ct);
+
+        var now = _clock.GetUtcNow().UtcDateTime;
+
+        // 5. Chuyển dữ liệu sang DTO
+        result.Items = bookings
+            .Select(b => new BookingSummaryDto(
+                b.Id,
+                b.BookingCode,
+                b.MovieTitle,
+                b.CinemaName,
+                EnsureUtc(b.StartTime),
+                GetEffectiveStatus(b.Status, b.ExpiresAt, now),
+                b.TotalAmount,
+                b.SeatCount,
+                EnsureUtc(b.BookingTime)))
+            .ToList();
+
+        return result;
+    }
+
+
+    public async Task<BookingDetailDto> GetBookingDetailAsync(
+        int userId,
+        int bookingId,
+        CancellationToken ct = default)
+    {
+        // Chỉ lấy đơn thuộc người dùng hiện tại
+        var booking = await _db.Bookings
+            .AsNoTracking()
+            .Where(b =>
+                b.Id == bookingId &&
+                b.UserId == userId)
+            .Select(b => new
+            {
+                b.Id,
+                b.BookingCode,
+                b.Status,
+                b.ExpiresAt,
+
+                MovieTitle = b.Showtime.Movie.Title,
+                CinemaName = b.Showtime.Room.Cinema.Name,
+                RoomName = b.Showtime.Room.RoomNumber,
+
+                b.Showtime.StartTime,
+                b.TotalAmount,
+
+                Seats = b.BookingDetails
+                    .OrderBy(d => d.Seat.SeatRow)
+                    .ThenBy(d => d.Seat.SeatNumber)
+                    .Select(d => new BookedSeatDto(
+                        d.SeatId,
+                        d.Seat.SeatRow,
+                        d.Seat.SeatNumber,
+                        d.SeatPrice))
+                    .ToList()
+            })
+            .FirstOrDefaultAsync(ct);
+
+        // Không tồn tại hoặc không phải chủ đơn
+        if (booking is null)
+        {
+            throw new BookingNotFoundException();
+        }
+
+        var now = _clock.GetUtcNow().UtcDateTime;
+
+        return new BookingDetailDto(
+            booking.Id,
+            booking.BookingCode,
+            GetEffectiveStatus(
+                booking.Status,
+                booking.ExpiresAt,
+                now),
+            EnsureUtc(booking.ExpiresAt),
+            now,
+            booking.MovieTitle,
+            booking.CinemaName,
+            booking.RoomName,
+            EnsureUtc(booking.StartTime),
+            booking.TotalAmount,
+            booking.Seats
+        );
+    }
+
+    public async Task CancelAsync(
+        int userId,
+        int bookingId,
+        CancellationToken ct = default)
+    {
+        var strategy = _db.Database.CreateExecutionStrategy();
+
+        await strategy.ExecuteAsync(async () =>
+        {
+            await using var tx =
+                await _db.Database.BeginTransactionAsync(ct);
+
+            var now = _clock.GetUtcNow().UtcDateTime;
+
+            // Kiểm tra và cập nhật trong cùng một câu UPDATE
+            var affected = await _db.Bookings
+                .Where(b =>
+                    b.Id == bookingId &&
+                    b.UserId == userId &&
+                    b.Status == BookingStatus.Pending &&
+                    b.ExpiresAt > now)
+                .ExecuteUpdateAsync(
+                    setters => setters
+                        .SetProperty(
+                            b => b.Status,
+                            BookingStatus.Cancelled)
+                        .SetProperty(
+                            b => b.CancelledAt,
+                            (DateTime?)now),
+                    ct);
+
+            // Không có đơn nào được cập nhật
+            if (affected == 0)
+            {
+                var isOwner = await _db.Bookings
+                    .AnyAsync(b =>
+                        b.Id == bookingId &&
+                        b.UserId == userId,
+                        ct);
+
+                if (!isOwner)
+                {
+                    throw new BookingNotFoundException();
+                }
+
+                throw new BookingStateException(
+                    "Đơn không còn ở trạng thái có thể hủy.");
+            }
+
+            // Nhả toàn bộ ghế của đơn vừa hủy
+            await _db.BookingDetails
+                .Where(d =>
+                    d.BookingId == bookingId &&
+                    d.IsActive)
+                .ExecuteUpdateAsync(
+                    setters => setters.SetProperty(
+                        d => d.IsActive,
+                        false),
+                    ct);
+
+            // Chỉ commit khi cả hai thao tác thành công
+            await tx.CommitAsync(ct);
+        });
+    }
+
+    private static BookingStatus GetEffectiveStatus(
+        BookingStatus status,
+        DateTime expiresAt,
+        DateTime now)
+    {
+        if (status == BookingStatus.Pending &&
+            expiresAt <= now)
+        {
+            return BookingStatus.Expired;
+        }
+
+        return status;
+    }
+
+    // Gắn lại thông tin UTC cho dữ liệu đọc từ SQL Server
+    private static DateTime EnsureUtc(DateTime value)
+    {
+        return DateTime.SpecifyKind(
+            value,
+            DateTimeKind.Utc);
+    }
+
     private static bool IsSeatConflict(DbUpdateException ex)
     {
         return ex.InnerException is SqlException sqlEx
