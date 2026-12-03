@@ -1,0 +1,99 @@
+/* ==========================================================================
+   Auth Pages Styles - LoginPage & RegisterPage
+   Giữ phong cách điện ảnh hiện đại, nhất quán với tokens.css và Pages.css
+   ========================================================================== */
+
+.mb-auth-shell {
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding-block: var(--space-4) var(--space-8);
+}
+
+.mb-auth-card {
+  width: 100%;
+  max-width: 460px;
+  padding: var(--space-8);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.mb-auth-card__header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.mb-auth-card__title {
+  margin: 0;
+  font-size: var(--text-2xl);
+  font-weight: 800;
+  line-height: var(--leading-tight);
+  letter-spacing: -0.02em;
+  color: var(--color-text-primary);
+}
+
+.mb-auth-card__subtitle {
+  margin: 0;
+  font-size: var(--text-sm);
+  line-height: var(--leading-normal);
+  color: var(--color-text-secondary);
+}
+
+.mb-auth-error-list {
+  margin: 0;
+  padding-left: var(--space-4);
+}
+
+.mb-auth-form .ant-form-item-label > label {
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.mb-auth-submit-item {
+  margin-top: var(--space-2);
+  margin-bottom: 0;
+}
+
+.mb-auth-submit-btn {
+  width: 100%;
+  min-height: 44px;
+  font-size: var(--text-base);
+}
+
+.mb-auth-card__footer {
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-border);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  font-size: var(--text-sm);
+  color: var(--color-text-secondary);
+}
+
+.mb-auth-card__link {
+  font-weight: 700;
+  color: var(--color-accent-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  border-radius: var(--radius-sm);
+}
+
+.mb-auth-card__link:hover,
+.mb-auth-card__link:active,
+.mb-auth-card__link:focus-visible {
+  color: var(--color-accent-text-hover);
+}
+
+@media (max-width: 767.98px) {
+  .mb-auth-shell {
+    padding-block: var(--space-2) var(--space-6);
+  }
+
+  .mb-auth-card {
+    padding: var(--space-6) var(--space-5);
+  }
+}

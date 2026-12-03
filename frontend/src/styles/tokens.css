@@ -16,6 +16,8 @@
   --color-primary-active: #a8060f;
   --color-primary-soft: rgba(229, 9, 20, 0.16);
   --color-primary-border: rgba(229, 9, 20, 0.48);
+  --color-accent-text: #ff6b73;
+  --color-accent-text-hover: #ff949a;
   --spotlight-bg: #3d1218;
   --spotlight-text: #ffd6d9;
   --spotlight-border: rgba(229, 9, 20, 0.65);
@@ -47,6 +49,36 @@
     rgba(15, 16, 20, 0.72) 100%
   );
   --poster-fallback-bg: linear-gradient(155deg, #21242f 0%, #14161d 100%);
+
+  /* Token sơ đồ ghế - Dark Mode (đảm bảo tương phản >= 4.5:1) */
+  --seat-available-bg: #252833;
+  --seat-available-text: #f5f5f5;
+  --seat-available-border: #4b5563;
+  --seat-available-hover-bg: #323746;
+  --seat-vip-bg: #2e2416;
+  --seat-vip-text: #fde68a;
+  --seat-vip-border: #d97706;
+  --seat-couple-bg: #311d2c;
+  --seat-couple-text: #fbcfe8;
+  --seat-couple-border: #db2777;
+  --seat-selected-bg: #e50914;
+  --seat-selected-text: #ffffff;
+  --seat-selected-border: #ff6b73;
+  --seat-held-bg: #3b2a12;
+  --seat-held-text: #fcd34d;
+  --seat-held-border: #d97706;
+  --seat-sold-bg: #171920;
+  --seat-sold-text: #9ca3af;
+  --seat-sold-border: #2e3340;
+  --seat-sold-stripe: rgba(156, 163, 175, 0.14);
+  --seat-screen-line: #e50914;
+  --seat-screen-glow: rgba(229, 9, 20, 0.24);
+  --seat-focus-ring: #ff4d58;
+
+  /* Badge trạng thái đơn đặt vé - Dark Mode (tương phản >= 4.5:1) */
+  --booking-paid-bg: rgba(34, 197, 94, 0.16);
+  --booking-paid-text: #4ade80;
+  --booking-paid-border: #22c55e;
 }
 
 :root[data-theme='light'] {
@@ -61,6 +93,8 @@
   --color-primary-active: #99050d;
   --color-primary-soft: rgba(217, 8, 19, 0.1);
   --color-primary-border: rgba(217, 8, 19, 0.36);
+  --color-accent-text: #b80710;
+  --color-accent-text-hover: #99050d;
   --spotlight-bg: #fdecee;
   --spotlight-text: #99050d;
   --spotlight-border: rgba(217, 8, 19, 0.42);
@@ -89,6 +123,36 @@
     rgba(246, 247, 251, 0.82) 100%
   );
   --poster-fallback-bg: linear-gradient(155deg, #eef1f7 0%, #e1e6f0 100%);
+
+  /* Token sơ đồ ghế - Light Mode (đảm bảo tương phản >= 4.5:1) */
+  --seat-available-bg: #ffffff;
+  --seat-available-text: #111318;
+  --seat-available-border: #94a3b8;
+  --seat-available-hover-bg: #eef2ff;
+  --seat-vip-bg: #fef3c7;
+  --seat-vip-text: #78350f;
+  --seat-vip-border: #d97706;
+  --seat-couple-bg: #fce7f3;
+  --seat-couple-text: #831843;
+  --seat-couple-border: #db2777;
+  --seat-selected-bg: #d90813;
+  --seat-selected-text: #ffffff;
+  --seat-selected-border: #99050d;
+  --seat-held-bg: #ffedd5;
+  --seat-held-text: #9a3412;
+  --seat-held-border: #ea580c;
+  --seat-sold-bg: #e2e8f0;
+  --seat-sold-text: #334155;
+  --seat-sold-border: #cbd5e1;
+  --seat-sold-stripe: rgba(51, 65, 85, 0.12);
+  --seat-screen-line: #d90813;
+  --seat-screen-glow: rgba(217, 8, 19, 0.16);
+  --seat-focus-ring: #b80710;
+
+  /* Badge trạng thái đơn đặt vé - Light Mode (tương phản >= 4.5:1) */
+  --booking-paid-bg: rgba(22, 163, 74, 0.12);
+  --booking-paid-text: #166534;
+  --booking-paid-border: #15803d;
 }
 
 :root {

@@ -13,3 +13,7 @@
 # Local QA tools, reports, scripts, logs and archived test artifacts
 tests/local-qa/
 artifacts/
+
+# Local documentation and AI instructions
+AGENTS.md
+docs/

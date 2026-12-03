@@ -509,6 +509,19 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
+  transition:
+    border-color 0.15s ease,
+    background-color 0.15s ease,
+    transform 0.15s ease;
+}
+
+.mb-showtime-item:hover {
+  border-color: var(--color-primary);
+  background-color: var(--color-primary-soft);
+}
+
+.mb-showtime-item:hover .mb-showtime-item__time {
+  color: var(--color-primary);
 }
 
 .mb-showtime-item__time {

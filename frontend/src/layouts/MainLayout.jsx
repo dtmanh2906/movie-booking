@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { message } from 'antd';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import { BrandLogo } from '../components/BrandLogo';
 import { ThemeToggle } from '../components/ThemeToggle';
+import { useAuth } from '../contexts/AuthContext';
+import { sanitizeRedirectPath } from '../utils/redirect';
 import './MainLayout.css';
 
 const DESKTOP_MEDIA_QUERY = '(min-width: 768px)';
@@ -57,6 +60,8 @@ function MenuIcon({ isOpen }) {
  */
 export function MainLayout() {
   const location = useLocation();
+  const { isAuthenticated, user, logout } = useAuth();
+  const [messageApi, contextHolder] = message.useMessage();
   const currentNavId = `${location.key}|${location.pathname}${location.search}`;
   const [menuOpen, setMenuOpen] = useState(false);
   const [trackedNavId, setTrackedNavId] = useState(currentNavId);
@@ -122,8 +127,30 @@ export function MainLayout() {
   const getNavLinkClass = ({ isActive }) =>
     isActive ? 'mb-nav__link mb-nav__link--active' : 'mb-nav__link';
 
+  const currentInternalPath = sanitizeRedirectPath(
+    `${location.pathname}${location.search}`,
+    '/'
+  );
+  const authRedirectQuery =
+    currentInternalPath !== '/'
+      ? `?redirect=${encodeURIComponent(currentInternalPath)}`
+      : '';
+
+  const loginLink = `/login${authRedirectQuery}`;
+  const registerLink = `/register${authRedirectQuery}`;
+  const displayUserName = user?.fullName || user?.email || 'Tài khoản';
+
+  const handleLogout = () => {
+    const result = logout();
+    closeMobileMenu();
+    if (result && !result.storageCleared && result.warning) {
+      messageApi.warning(result.warning);
+    }
+  };
+
   return (
     <div className="mb-layout">
+      {contextHolder}
       <a href="#main-content" className="skip-link">
         Chuyển tới nội dung chính
       </a>
@@ -144,6 +171,36 @@ export function MainLayout() {
               <NavLink to="/" end className={getNavLinkClass}>
                 Phim đang chiếu
               </NavLink>
+
+              {isAuthenticated ? (
+                <div className="mb-header__auth-group">
+                  <span
+                    className="mb-header__user-name"
+                    title={user?.email || displayUserName}
+                  >
+                    {displayUserName}
+                  </span>
+                  <button
+                    type="button"
+                    className="mb-nav__logout-btn"
+                    onClick={handleLogout}
+                  >
+                    Đăng xuất
+                  </button>
+                </div>
+              ) : (
+                <div className="mb-header__auth-group">
+                  <NavLink to={loginLink} className={getNavLinkClass}>
+                    Đăng nhập
+                  </NavLink>
+                  <NavLink
+                    to={registerLink}
+                    className="mb-btn mb-btn--primary mb-nav__register-btn"
+                  >
+                    Đăng ký
+                  </NavLink>
+                </div>
+              )}
             </nav>
 
             <ThemeToggle />
@@ -182,6 +239,38 @@ export function MainLayout() {
             >
               Phim đang chiếu
             </NavLink>
+
+            {isAuthenticated ? (
+              <div className="mb-mobile-drawer__auth">
+                <span className="mb-mobile-drawer__user">
+                  Xin chào, <strong>{displayUserName}</strong>
+                </span>
+                <button
+                  type="button"
+                  className="mb-btn mb-btn--secondary mb-mobile-drawer__logout"
+                  onClick={handleLogout}
+                >
+                  Đăng xuất
+                </button>
+              </div>
+            ) : (
+              <div className="mb-mobile-drawer__auth-links">
+                <NavLink
+                  to={loginLink}
+                  className={getNavLinkClass}
+                  onClick={closeMobileMenu}
+                >
+                  Đăng nhập
+                </NavLink>
+                <NavLink
+                  to={registerLink}
+                  className="mb-btn mb-btn--primary"
+                  onClick={closeMobileMenu}
+                >
+                  Đăng ký
+                </NavLink>
+              </div>
+            )}
           </nav>
         </div>
       </div>
