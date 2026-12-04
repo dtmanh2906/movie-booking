@@ -319,6 +319,7 @@ public class BookingService : IBookingService
                 b.BookingCode,
                 b.Status,
                 b.ExpiresAt,
+                b.ShowtimeId,
 
                 MovieTitle = b.Showtime.Movie.Title,
                 CinemaName = b.Showtime.Room.Cinema.Name,
@@ -350,6 +351,7 @@ public class BookingService : IBookingService
         return new BookingDetailDto(
             booking.Id,
             booking.BookingCode,
+            booking.ShowtimeId,
             GetEffectiveStatus(
                 booking.Status,
                 booking.ExpiresAt,

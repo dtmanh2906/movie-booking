@@ -52,3 +52,20 @@ export async function getBookingDetail(bookingId, options = {}) {
   );
   return response.data;
 }
+
+/**
+ * Hủy đơn đặt vé đang ở trạng thái Pending của người dùng hiện tại.
+ * Khớp hợp đồng Backend: POST /api/bookings/{id}/cancel -> HTTP 204 No Content
+ * @param {number|string} bookingId
+ * @param {object} [options]
+ */
+export async function cancelBooking(bookingId, options = {}) {
+  const response = await axiosClient.post(
+    `/api/bookings/${encodeURIComponent(bookingId)}/cancel`,
+    null,
+    {
+      signal: options.signal,
+    }
+  );
+  return response.data;
+}

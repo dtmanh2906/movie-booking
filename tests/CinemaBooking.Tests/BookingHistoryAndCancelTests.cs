@@ -77,6 +77,7 @@ public class BookingHistoryAndCancelTests
             Assert.NotNull(detail);
             Assert.Equal(bookingA.Id, detail.Id);
             Assert.Equal(bookingA.BookingCode, detail.BookingCode);
+            Assert.Equal(showtimeId, detail.ShowtimeId);
             Assert.Equal(BookingStatus.Pending, detail.Status);
             Assert.Equal(2, detail.Seats.Count);
         }
@@ -167,6 +168,7 @@ public class BookingHistoryAndCancelTests
             var detail = await detailResp.Content.ReadFromJsonAsync<BookingDetailDto>(JsonOptions);
             Assert.NotNull(detail);
             Assert.Equal(BookingStatus.Cancelled, detail.Status);
+            Assert.Equal(showtimeId, detail.ShowtimeId);
             Assert.Equal(booking.TotalAmount, detail.TotalAmount);
             Assert.Equal(booking.Seats.Count, detail.Seats.Count);
             foreach (var originalSeat in booking.Seats)

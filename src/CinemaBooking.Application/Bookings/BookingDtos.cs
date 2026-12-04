@@ -41,6 +41,7 @@ public record BookingSummaryDto(
 public record BookingDetailDto(
     int Id,
     string BookingCode,
+    int ShowtimeId,
     BookingStatus Status,
     DateTime ExpiresAt,
     DateTime ServerTime,
