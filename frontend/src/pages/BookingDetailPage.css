@@ -167,10 +167,113 @@
   color: var(--color-accent-text);
 }
 
+.mb-booking-pending-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.mb-countdown {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  background-color: var(--seat-held-bg);
+  border: 1px solid var(--seat-held-border);
+  color: var(--seat-held-text);
+}
+
+.mb-countdown--warning {
+  background-color: var(--spotlight-bg);
+  border-color: var(--color-error);
+  color: var(--spotlight-text);
+}
+
+.mb-countdown__left {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.mb-countdown__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+
+.mb-countdown__text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.mb-countdown__label {
+  font-size: var(--text-base);
+  font-weight: 700;
+  line-height: var(--leading-tight);
+}
+
+.mb-countdown__hint {
+  font-size: var(--text-xs);
+  opacity: 0.92;
+}
+
+.mb-countdown__timer {
+  font-family: var(--font-mono);
+  font-size: var(--text-2xl);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  border: 1px solid currentColor;
+  background-color: var(--color-bg-surface);
+}
+
 .mb-booking-actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-3);
+}
+
+.mb-booking-pay-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.mb-booking-soon-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 26px;
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-full);
+  border: 1px solid var(--color-border-strong);
+  background-color: var(--color-bg-elevated);
+  color: var(--color-text-secondary);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.mb-cancel-modal-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.mb-cancel-modal-body__text {
+  margin: 0;
+  color: var(--color-text-secondary);
 }
 
 @media (max-width: 767.98px) {
@@ -180,5 +283,26 @@
 
   .mb-booking-info-grid {
     grid-template-columns: 1fr;
+  }
+
+  .mb-countdown {
+    align-items: flex-start;
+  }
+
+  .mb-countdown__timer {
+    font-size: var(--text-xl);
+  }
+
+  .mb-booking-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .mb-booking-pay-wrap {
+    justify-content: space-between;
+  }
+
+  .mb-booking-pay-wrap .ant-btn {
+    flex: 1 1 auto;
   }
 }
