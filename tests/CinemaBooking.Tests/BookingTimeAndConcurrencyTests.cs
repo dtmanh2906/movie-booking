@@ -79,12 +79,14 @@ public class BookingTimeAndConcurrencyTests : IAsyncLifetime
             var rawJson = await detailResp.Content.ReadAsStringAsync();
             var root = JsonDocument.Parse(rawJson).RootElement;
 
+            Assert.Equal(showtimeId, root.GetProperty("showtimeId").GetInt32());
             AssertUtcZSuffix(root.GetProperty("expiresAt").GetString());
             AssertUtcZSuffix(root.GetProperty("serverTime").GetString());
             AssertUtcZSuffix(root.GetProperty("startTime").GetString());
 
             var detail = JsonSerializer.Deserialize<BookingDetailDto>(rawJson, JsonOptions)!;
             Assert.Equal(BookingStatus.Pending, detail.Status);
+            Assert.Equal(showtimeId, detail.ShowtimeId);
             Assert.Equal(DateTimeKind.Utc, detail.ExpiresAt.Kind);
             Assert.Equal(DateTimeKind.Utc, detail.ServerTime.Kind);
             Assert.Equal(DateTimeKind.Utc, detail.StartTime.Kind);
@@ -129,12 +131,14 @@ public class BookingTimeAndConcurrencyTests : IAsyncLifetime
             Assert.Equal(HttpStatusCode.OK, expiredDetailResp.StatusCode);
             var rawJson = await expiredDetailResp.Content.ReadAsStringAsync();
             var root = JsonDocument.Parse(rawJson).RootElement;
+            Assert.Equal(showtimeId, root.GetProperty("showtimeId").GetInt32());
             AssertUtcZSuffix(root.GetProperty("expiresAt").GetString());
             AssertUtcZSuffix(root.GetProperty("serverTime").GetString());
             AssertUtcZSuffix(root.GetProperty("startTime").GetString());
 
             var detail = JsonSerializer.Deserialize<BookingDetailDto>(rawJson, JsonOptions)!;
             Assert.Equal(BookingStatus.Expired, detail.Status);
+            Assert.Equal(showtimeId, detail.ShowtimeId);
             Assert.Equal(expiredTime.UtcDateTime, detail.ServerTime);
         }
 
