@@ -25,6 +25,17 @@ const vnTimeFormatter = new Intl.DateTimeFormat('vi-VN', {
   hour12: false,
 });
 
+const vnDateTimeFormatter = new Intl.DateTimeFormat('vi-VN', {
+  timeZone: VIETNAM_TIME_ZONE,
+  weekday: 'short',
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+});
+
 const vndFormatter = new Intl.NumberFormat('vi-VN', {
   style: 'currency',
   currency: 'VND',
@@ -87,6 +98,22 @@ export function formatVietnamTime(utcDateString) {
   }
 
   return vnTimeFormatter.format(parsed);
+}
+
+/**
+ * Định dạng thời điểm UTC từ Backend sang ngày và giờ Việt Nam đầy đủ.
+ */
+export function formatVietnamDateTime(utcDateString) {
+  if (!utcDateString) {
+    return 'Chưa cập nhật';
+  }
+
+  const parsed = new Date(utcDateString);
+  if (Number.isNaN(parsed.getTime())) {
+    return 'Chưa cập nhật';
+  }
+
+  return vnDateTimeFormatter.format(parsed);
 }
 
 /**

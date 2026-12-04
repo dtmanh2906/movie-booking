@@ -612,15 +612,29 @@ function MovieDetailContent({ slug }) {
 
                 <ul className="mb-showtime-list">
                   {group.items.map((showtime) => (
-                    <li key={showtime.id} className="mb-showtime-item">
-                      <span className="mb-showtime-item__time">
-                        {formatVietnamTime(showtime.startTime)} –{' '}
-                        {formatVietnamTime(showtime.endTime)}
-                      </span>
-                      <span className="mb-showtime-item__meta">
-                        Phòng {showtime.roomNumber} ·{' '}
-                        {formatVndCurrency(showtime.ticketPrice)}
-                      </span>
+                    <li key={showtime.id}>
+                      <Link
+                        to={`/showtimes/${showtime.id}/seats`}
+                        state={{
+                          showtimeMeta: {
+                            cinemaName: group.cinemaName,
+                            roomNumber: showtime.roomNumber,
+                            movieSlug: movie.slug,
+                            endTime: showtime.endTime,
+                          },
+                        }}
+                        className="mb-showtime-item"
+                        aria-label={`Chọn ghế suất ${formatVietnamTime(showtime.startTime)} đến ${formatVietnamTime(showtime.endTime)}, rạp ${group.cinemaName}, phòng ${showtime.roomNumber}, giá vé ${formatVndCurrency(showtime.ticketPrice)}`}
+                      >
+                        <span className="mb-showtime-item__time">
+                          {formatVietnamTime(showtime.startTime)} –{' '}
+                          {formatVietnamTime(showtime.endTime)}
+                        </span>
+                        <span className="mb-showtime-item__meta">
+                          Phòng {showtime.roomNumber} ·{' '}
+                          {formatVndCurrency(showtime.ticketPrice)}
+                        </span>
+                      </Link>
                     </li>
                   ))}
                 </ul>
