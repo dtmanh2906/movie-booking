@@ -37,6 +37,7 @@ public class OpenApiSecurityTests(ApiFactory factory)
             ("/api/bookings/my", "get"),
             ("/api/bookings/{id}", "get"),
             ("/api/bookings/{id}/cancel", "post"),
+            ("/api/bookings/{id}/pay", "post"),
             ("/api/auth/me", "get"),
             ("/api/auth/admin-check", "get")
         ];

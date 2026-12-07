@@ -91,6 +91,12 @@ public class ApiFactory : WebApplicationFactory<Program>
                     // Tránh worker tự quét trong khi các test đang sắp xếp dữ liệu.
                     ["Booking:ExpiryScanSeconds"] = "3600",
 
+                    ["Payment:Provider"] = "VnPay",
+                    ["Payment:VnPay:TmnCode"] = "TESTCODE",
+                    ["Payment:VnPay:HashSecret"] = "unit-test-only-vnpay-signing-key",
+                    ["Payment:VnPay:PayUrl"] = "https://sandbox.vnpayment.vn/paymentv2/vpcpay.html",
+                    ["Payment:VnPay:ReturnUrl"] = "http://localhost:5173/payment/result",
+
                     ["Seed:AdminPassword"] = "Test@" + Guid.NewGuid().ToString("N") + "aA1!"
                 });
         });
