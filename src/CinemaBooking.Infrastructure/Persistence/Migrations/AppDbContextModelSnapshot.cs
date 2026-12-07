@@ -325,6 +325,10 @@ namespace CinemaBooking.Infrastructure.Persistence.Migrations
                     b.HasIndex("TxnRef")
                         .IsUnique();
 
+                    b.HasIndex(new[] { "BookingId" }, "UX_Payments_Booking_Pending")
+                        .IsUnique()
+                        .HasFilter("[PaymentStatus] = 'Pending'");
+
                     b.ToTable("Payments");
                 });
 

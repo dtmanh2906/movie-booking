@@ -25,6 +25,9 @@ using CinemaBooking.Application.Bookings;
 using CinemaBooking.Api.Extensions;
 using CinemaBooking.Api.BackgroundServices;
 using Microsoft.Data.SqlClient;
+using CinemaBooking.Application.Payments;
+using CinemaBooking.Infrastructure.Payments;
+using Microsoft.Extensions.Options;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -132,6 +135,12 @@ builder.Services.AddScoped<IShowtimeService, ShowtimeService>();
 builder.Services.AddScoped<IPublicCatalogService, PublicCatalogService>();
 builder.Services.AddScoped<ISeatMapService, SeatMapService>();
 builder.Services.AddScoped<IBookingService, BookingService>();
+builder.Services.AddScoped<IPaymentService, PaymentService>();
+builder.Services.AddSingleton<IPaymentGateway, VnPayGateway>();
+builder.Services.AddSingleton<IValidateOptions<VnPayOptions>, VnPayOptionsValidator>();
+builder.Services.AddOptions<VnPayOptions>()
+    .Bind(builder.Configuration.GetSection(VnPayOptions.SectionName))
+    .ValidateOnStart();
 builder.Services.AddScoped<IBookingExpiryService, BookingExpiryService>();
 builder.Services.AddHostedService<ExpiredBookingReleaser>();
 builder.Services.AddSingleton(TimeProvider.System);
@@ -201,6 +210,9 @@ builder.Services.AddCors(options =>
 });
 
 var app = builder.Build();
+
+// Kiểm tra payment trước initializer để cấu hình thiếu không gây seed/migrate DB.
+_ = app.Services.GetRequiredService<IOptions<VnPayOptions>>().Value;
 
 // Xử lý exception toàn cục
 app.UseExceptionHandler();

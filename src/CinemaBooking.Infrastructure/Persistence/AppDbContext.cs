@@ -301,6 +301,11 @@ public class AppDbContext
 
             // Hỗ trợ tìm các lần thanh toán theo đơn hàng
             entity.HasIndex(x => x.BookingId);
+
+            // DB bảo đảm mỗi đơn chỉ có một payment Pending khi nhiều request cùng tạo.
+            entity.HasIndex(x => x.BookingId, "UX_Payments_Booking_Pending")
+                .IsUnique()
+                .HasFilter("[PaymentStatus] = 'Pending'");
         });
         // Mặc định: các khóa ngoại nghiệp vụ dùng Restrict
         // để tránh xóa dây chuyền dữ liệu.
