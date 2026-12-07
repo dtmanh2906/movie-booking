@@ -4,6 +4,8 @@ using CinemaBooking.Application.Bookings;
 using CinemaBooking.Application.Common;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using CinemaBooking.Application.Payments;
+using System.Net;
 
 namespace CinemaBooking.Api.Controllers;
 
@@ -13,10 +15,12 @@ namespace CinemaBooking.Api.Controllers;
 public class BookingsController : ControllerBase
 {
     private readonly IBookingService _bookings;
+    private readonly IPaymentService _payments;
 
-    public BookingsController(IBookingService bookings)
+    public BookingsController(IBookingService bookings, IPaymentService payments)
     {
         _bookings = bookings;
+        _payments = payments;
     }
 
     // 1. Tạo đơn đặt vé
@@ -150,6 +154,25 @@ public class BookingsController : ControllerBase
                 detail: ex.Message,
                 statusCode: StatusCodes.Status404NotFound);
         }
+    }
+
+    [HttpPost("{id:int}/pay")]
+    [ProducesResponseType(typeof(PaymentLinkDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> Pay(int id, CancellationToken ct)
+    {
+        int userId;
+        try { userId = User.GetUserId(); }
+        catch (InvalidOperationException) { return Unauthorized(); }
+        if (userId <= 0) return Unauthorized();
+
+        // Chỉ dùng địa chỉ kết nối; không tin header proxy do client tự gửi.
+        var ip = HttpContext.Connection.RemoteIpAddress ?? IPAddress.Loopback;
+        if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
+        if (ip.Equals(IPAddress.IPv6Loopback)) ip = IPAddress.Loopback;
+        return Ok(await _payments.CreateAsync(id, userId, ip.ToString(), ct));
     }
 
     // 4. Hủy đơn Pending còn hạn
