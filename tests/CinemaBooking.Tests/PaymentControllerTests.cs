@@ -33,6 +33,11 @@ public class PaymentControllerTests
 
     private sealed class RecordingPaymentService : IPaymentService
     {
+        public Task<PaymentIpnDto> HandleIpnAsync(IReadOnlyDictionary<string, string> query, CancellationToken ct = default)
+            => throw new NotSupportedException();
+        public Task<PaymentReturnDto> GetReturnAsync(IReadOnlyDictionary<string, string> query, CancellationToken ct = default)
+            => throw new NotSupportedException();
+
         public (int, int, string)? Request { get; private set; }
         public Task<PaymentLinkDto> CreateAsync(int bookingId, int userId, string clientIp, CancellationToken ct = default)
         {

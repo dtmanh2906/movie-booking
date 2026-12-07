@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Security.Cryptography;
+using System.Text.Json;
 using CinemaBooking.Application.Exceptions;
 using CinemaBooking.Application.Payments;
 using CinemaBooking.Domain.Entities;
@@ -7,13 +8,103 @@ using CinemaBooking.Domain.Enums;
 using CinemaBooking.Infrastructure.Persistence;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace CinemaBooking.Infrastructure.Services;
 
-public class PaymentService(AppDbContext db, IPaymentGateway gateway, TimeProvider clock) : IPaymentService
+public class PaymentService(AppDbContext db, IPaymentGateway gateway, TimeProvider clock,
+    ILogger<PaymentService> logger) : IPaymentService
 {
     private const string PendingIndex = "UX_Payments_Booking_Pending";
     private const string TxnRefIndex = "IX_Payments_TxnRef";
+
+    public async Task<PaymentIpnDto> HandleIpnAsync(
+        IReadOnlyDictionary<string, string> query, CancellationToken ct = default)
+    {
+        var callback = gateway.VerifyCallback(query);
+        if (callback is null) return new("97", "Invalid signature");
+
+        var strategy = db.Database.CreateExecutionStrategy();
+        var result = await strategy.ExecuteAsync(async () =>
+        {
+            // Payment và Booking cùng commit/rollback; retry luôn tạo transaction mới.
+            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            var payment = await db.Payments.AsNoTracking()
+                .Where(p => p.TxnRef == callback.TxnRef)
+                .Select(p => new { p.Id, p.BookingId, p.Amount, p.PaymentStatus })
+                .SingleOrDefaultAsync(ct);
+            if (payment is null) return (Reply: new PaymentIpnDto("01", "Order not found"), Review: false, BookingId: 0);
+            if (payment.Amount != callback.AmountVnd)
+                return (Reply: new PaymentIpnDto("04", "Invalid amount"), Review: false, BookingId: payment.BookingId);
+
+            var now = clock.GetUtcNow().UtcDateTime;
+            var status = callback.IsSuccess ? PaymentStatus.Success : PaymentStatus.Failed;
+            // Chỉ lưu trường đã xác thực cần đối soát; không lưu chữ ký, query lạ hay secret.
+            var raw = JsonSerializer.Serialize(new
+            {
+                callback.TxnRef, callback.AmountVnd, callback.ResponseCode,
+                callback.TransactionStatus, callback.TransactionNo
+            });
+            raw = raw[..Math.Min(raw.Length, 2000)];
+
+            // Idempotency được phân xử tại SQL, kể cả các callback cùng đọc thấy Pending.
+            var affected = await db.Payments
+                .Where(p => p.Id == payment.Id && p.PaymentStatus == PaymentStatus.Pending)
+                .ExecuteUpdateAsync(s => s
+                    .SetProperty(p => p.PaymentStatus, status)
+                    .SetProperty(p => p.TransactionId, callback.TransactionNo)
+                    .SetProperty(p => p.ResponseCode, callback.ResponseCode)
+                    .SetProperty(p => p.RawCallback, raw)
+                    .SetProperty(p => p.PaidAt, callback.IsSuccess ? (DateTime?)now : null), ct);
+            if (affected == 0)
+                return (Reply: new PaymentIpnDto("02", "Order already confirmed"), Review: false, BookingId: payment.BookingId);
+
+            var review = false;
+            if (callback.IsSuccess)
+            {
+                // Tranh quyền đổi Pending với expiry/hủy ngay trong UPDATE.
+                // Chính sách ngày 16 cho phép quá hạn nếu toàn bộ ghế vẫn active.
+                var paid = await db.Bookings
+                    .Where(b => b.Id == payment.BookingId && b.Status == BookingStatus.Pending
+                        && b.TotalAmount == payment.Amount
+                        && b.BookingDetails.Any() && !b.BookingDetails.Any(d => !d.IsActive))
+                    .ExecuteUpdateAsync(s => s
+                        .SetProperty(b => b.Status, BookingStatus.Paid)
+                        .SetProperty(b => b.PaidAt, (DateTime?)now), ct);
+                // Gồm đơn hết hạn/hủy, đã Paid bởi payment khác hoặc dữ liệu ghế/giá không còn khớp.
+                // Không lấy lại ghế, không ghi đè PaidAt; chuyển đối soát/hoàn tiền thủ công.
+                review = paid == 0;
+            }
+
+            await transaction.CommitAsync(ct);
+            return (Reply: new PaymentIpnDto("00", "Confirm Success"), Review: review, BookingId: payment.BookingId);
+        });
+
+        // Chỉ log sau commit, không log toàn bộ callback hay exception chứa tham số SQL.
+        if (result.Review)
+            logger.LogWarning("VNPay cần đối soát/hoàn tiền thủ công: TxnRef {TxnRef}, BookingId {BookingId}, RspCode {RspCode}",
+                callback.TxnRef, result.BookingId, result.Reply.RspCode);
+        return result.Reply;
+    }
+
+    public async Task<PaymentReturnDto> GetReturnAsync(
+        IReadOnlyDictionary<string, string> query, CancellationToken ct = default)
+    {
+        var callback = gateway.VerifyCallback(query);
+        if (callback is null) return new(false, false, null, "Chữ ký không hợp lệ.");
+
+        var payment = await db.Payments.AsNoTracking()
+            .Where(p => p.TxnRef == callback.TxnRef)
+            .Select(p => new { p.BookingId, p.Amount }).SingleOrDefaultAsync(ct);
+        if (payment is null) return new(true, false, null, "Không tìm thấy giao dịch.");
+        if (payment.Amount != callback.AmountVnd)
+            return new(true, false, payment.BookingId, "Số tiền không khớp.");
+
+        // Return chỉ hiển thị kết quả gateway; trạng thái vé phải đọc từ API đơn chính chủ.
+        return new(true, callback.IsSuccess, payment.BookingId, callback.IsSuccess
+            ? "Giao dịch thành công tại VNPay; trạng thái đơn cần được xác nhận qua IPN."
+            : "Giao dịch không thành công tại VNPay.");
+    }
 
     public async Task<PaymentLinkDto> CreateAsync(
         int bookingId, int userId, string clientIp, CancellationToken ct = default)

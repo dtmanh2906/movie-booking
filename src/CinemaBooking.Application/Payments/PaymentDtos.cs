@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace CinemaBooking.Application.Payments;
 
 public record PaymentRequest(
@@ -20,3 +22,9 @@ public record GatewayCallback(
 }
 
 public record PaymentLinkDto(string PaymentUrl, string TxnRef, DateTime ExpiresAt);
+
+public record PaymentIpnDto(
+    [property: JsonPropertyName("RspCode")] string RspCode,
+    [property: JsonPropertyName("Message")] string Message);
+
+public record PaymentReturnDto(bool Verified, bool Success, int? BookingId, string Message);
