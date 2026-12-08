@@ -39,6 +39,11 @@ services:
       # Mat khau Admin cho Development
       Seed__AdminPassword: ${ADMIN_PASSWORD}
 
+      # Cau hinh VNPay Sandbox
+      Payment__VnPay__TmnCode: "${VNPAY_TMN_CODE:?Set VNPAY_TMN_CODE in .env}"
+      Payment__VnPay__HashSecret: "${VNPAY_HASH_SECRET:?Set VNPAY_HASH_SECRET in .env}"
+      Payment__VnPay__ReturnUrl: "${VNPAY_RETURN_URL:-http://localhost:5173/payment/result}"
+
     ports:
       - "127.0.0.1:8080:8080"
     depends_on:
