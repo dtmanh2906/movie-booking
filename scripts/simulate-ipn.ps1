@@ -9,11 +9,13 @@ param(
     [ValidatePattern('^\d{2}$')]
     [string]$Code = "00",
 
-    [switch]$InvalidSignature
+    [switch]$InvalidSignature,
+
+    [string]$BaseUrl = "http://localhost:5076"
 )
 
 $ErrorActionPreference = "Stop"
-$base = "http://localhost:5076"
+$base = $BaseUrl.TrimEnd('/')
 
 if ($AmountVnd -le 0 -or $AmountVnd -gt 9999999999) {
     throw "So tien khong hop le."
