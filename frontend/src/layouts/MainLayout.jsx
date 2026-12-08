@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { message } from 'antd';
-import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { BrandLogo } from '../components/BrandLogo';
 import { ThemeToggle } from '../components/ThemeToggle';
 import { useAuth } from '../contexts/AuthContext';
+import { isAdminUser, isCustomerUser } from '../utils/adminHelpers';
 import { sanitizeRedirectPath } from '../utils/redirect';
 import './MainLayout.css';
 
@@ -60,12 +61,31 @@ function MenuIcon({ isOpen }) {
  */
 export function MainLayout() {
   const location = useLocation();
-  const { isAuthenticated, user, logout } = useAuth();
+  const navigate = useNavigate();
+  const { isAuthenticated, user, accessToken, logout } = useAuth();
   const [messageApi, contextHolder] = message.useMessage();
   const currentNavId = `${location.key}|${location.pathname}${location.search}`;
   const [menuOpen, setMenuOpen] = useState(false);
   const [trackedNavId, setTrackedNavId] = useState(currentNavId);
   const menuButtonRef = useRef(null);
+  const accessDeniedNotice =
+    typeof location.state?.accessDeniedNotice === 'string'
+      ? location.state.accessDeniedNotice
+      : null;
+  const showAdminLink = isAuthenticated && isAdminUser(user, accessToken);
+  const showCustomerTicketsLink = isAuthenticated && isCustomerUser(user, accessToken);
+
+  // Hiển thị thông báo không có quyền khi Customer bị chuyển về trang chủ từ route /admin
+  useEffect(() => {
+    if (!accessDeniedNotice) {
+      return;
+    }
+    messageApi.warning(accessDeniedNotice);
+    navigate(`${location.pathname}${location.search}${location.hash}`, {
+      replace: true,
+      state: null,
+    });
+  }, [accessDeniedNotice, location.pathname, location.search, location.hash, messageApi, navigate]);
 
   const isDesktop = useSyncExternalStore(
     subscribeDesktopMedia,
@@ -172,8 +192,11 @@ export function MainLayout() {
                 Phim đang chiếu
               </NavLink>
 
-              {isAuthenticated && user?.roles?.includes('Customer') && (
+              {showCustomerTicketsLink && (
                 <NavLink to="/my-tickets" className={getNavLinkClass}>Vé của tôi</NavLink>
+              )}
+              {showAdminLink && (
+                <NavLink to="/admin/movies" className={getNavLinkClass}>Quản trị</NavLink>
               )}
               <NavLink to="/settings" className={getNavLinkClass}>Cài đặt</NavLink>
 
@@ -247,8 +270,11 @@ export function MainLayout() {
 
             {isAuthenticated ? (
               <div className="mb-mobile-drawer__auth">
-                {user?.roles?.includes('Customer') && (
+                {showCustomerTicketsLink && (
                   <NavLink to="/my-tickets" className={getNavLinkClass} onClick={closeMobileMenu}>Vé của tôi</NavLink>
+                )}
+                {showAdminLink && (
+                  <NavLink to="/admin/movies" className={getNavLinkClass} onClick={closeMobileMenu}>Quản trị</NavLink>
                 )}
                 <span className="mb-mobile-drawer__user">
                   Xin chào, <strong>{displayUserName}</strong>

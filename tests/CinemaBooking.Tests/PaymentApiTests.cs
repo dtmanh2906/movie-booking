@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Data.Common;
 using CinemaBooking.Application.Auth;
 using CinemaBooking.Application.Bookings;
 using CinemaBooking.Application.Payments;
@@ -32,7 +33,7 @@ public class PaymentApiTests(ApiFactory baseFactory) : IAsyncLifetime
         {
             services.RemoveAll<TimeProvider>();
             services.AddSingleton<TimeProvider>(_clock);
-            services.AddDbContext<AppDbContext>(options => options.AddInterceptors(_inserts));
+            services.AddDbContext<AppDbContext>(options => options.AddInterceptors(_inserts, new PaymentCommitInterceptor(_inserts)));
         }));
         return Task.CompletedTask;
     }
@@ -180,12 +181,12 @@ public class PaymentApiTests(ApiFactory baseFactory) : IAsyncLifetime
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task Pay_CancelledOrTimeElapsedDuringInsert_Returns409(bool cancel)
+    public async Task Pay_CancelledOrTimeElapsedAfterInsertCommit_Returns409(bool cancel)
     {
         var (booking, userId) = await CreateBookingAsync();
         using var client = await CreateClientAsync(userId);
         _inserts.TargetBookingId = booking.Id;
-        _inserts.AfterInsert = async () =>
+        _inserts.AfterInsertCommit = async () =>
         {
             if (cancel)
             {
@@ -318,7 +319,7 @@ public class PaymentApiTests(ApiFactory baseFactory) : IAsyncLifetime
         public bool ForceRace { get; set; }
         public string? CollisionTxnRef { get; set; }
         public int CollisionCount { get; set; }
-        public Func<Task>? AfterInsert { get; set; }
+        public Func<Task>? AfterInsertCommit { get; set; }
         public int InsertAttempts => _attempts;
         public int PendingIndexFailures => _pendingFailures;
 
@@ -347,17 +348,22 @@ public class PaymentApiTests(ApiFactory baseFactory) : IAsyncLifetime
             return Task.CompletedTask;
         }
 
-        public override async ValueTask<int> SavedChangesAsync(
-            SaveChangesCompletedEventData eventData, int result, CancellationToken cancellationToken = default)
+    }
+
+    private sealed class PaymentCommitInterceptor(PaymentInsertInterceptor inserts) : DbTransactionInterceptor
+    {
+        public override async Task TransactionCommittedAsync(DbTransaction transaction,
+            TransactionEndEventData eventData, CancellationToken cancellationToken = default)
         {
-            if (AfterInsert is not null && eventData.Context!.ChangeTracker.Entries<Payment>()
-                .Any(e => e.Entity.BookingId == TargetBookingId))
+            // INSERT nay nằm trong transaction tường minh. Chờ commit thật để không tự gây
+            // deadlock khi callback test chờ một transaction khác cập nhật Booking có FK đang bị giữ.
+            if (inserts.AfterInsertCommit is not null && eventData.Context!.ChangeTracker.Entries<Payment>()
+                .Any(e => e.Entity.BookingId == inserts.TargetBookingId))
             {
-                var action = AfterInsert;
-                AfterInsert = null;
+                var action = inserts.AfterInsertCommit;
+                inserts.AfterInsertCommit = null;
                 await action();
             }
-            return result;
         }
     }
 }

@@ -45,64 +45,59 @@ public class BookingService : IBookingService
             .OrderBy(x => x)
             .ToList();
 
-        var now = _clock.GetUtcNow().UtcDateTime;
-
-        // 2. Kiểm tra suất chiếu
-        var showtime = await _db.Showtimes
-            .AsNoTracking()
-            .Where(s => s.Id == request.ShowtimeId)
-            .Select(s => new
-            {
-                s.Id,
-                s.RoomId,
-                s.TicketPrice,
-                s.StartTime,
-                s.IsCancelled
-            })
-            .FirstOrDefaultAsync(ct)
-            ?? throw new BookingRuleException(
-                "Suất chiếu không tồn tại.");
-
-        if (showtime.IsCancelled ||
-            showtime.StartTime <= now)
-        {
-            throw new BookingRuleException(
-                "Suất chiếu đã hủy hoặc đã bắt đầu.");
-        }
-
-        // 3. Kiểm tra ghế thuộc phòng chiếu
-        var seats = await _db.Seats
-            .AsNoTracking()
-            .Where(s =>
-                seatIds.Contains(s.Id) &&
-                s.RoomId == showtime.RoomId &&
-                s.IsActive)
-            .Select(s => new
-            {
-                s.Id,
-                s.SeatRow,
-                s.SeatNumber,
-                s.ExtraPrice
-            })
-            .ToListAsync(ct);
-
-        if (seats.Count != seatIds.Count)
-        {
-            throw new BookingRuleException(
-                "Có ghế không hợp lệ cho suất chiếu này.");
-        }
-
-        // 4. Tạo Execution Strategy
         var strategy = _db.Database.CreateExecutionStrategy();
-
         return await strategy.ExecuteAsync<BookingDto>(async () =>
         {
-            // Xóa trạng thái theo dõi từ lần thực thi trước
             _db.ChangeTracker.Clear();
+            await using var tx = await _db.Database.BeginTransactionAsync(ct);
+            await ShowtimeTransactionLock.AcquireAsync(_db, request.ShowtimeId, exclusive: false, ct);
+            // Đọc lại trạng thái/lịch/giá sau khi lấy khóa, kể cả mỗi lần execution strategy thử lại.
+            var now = _clock.GetUtcNow().UtcDateTime;
 
-            // Bắt đầu transaction
-            await using var tx =
-                await _db.Database.BeginTransactionAsync(ct);
+            // 2. Kiểm tra suất chiếu
+            var showtime = await _db.Showtimes
+                .AsNoTracking()
+                .Where(s => s.Id == request.ShowtimeId)
+                .Select(s => new
+                {
+                    s.Id,
+                    s.RoomId,
+                    s.TicketPrice,
+                    s.StartTime,
+                    s.IsCancelled
+                })
+                .FirstOrDefaultAsync(ct)
+                ?? throw new BookingRuleException(
+                    "Suất chiếu không tồn tại.");
+
+            if (showtime.IsCancelled ||
+                showtime.StartTime <= now)
+            {
+                throw new BookingRuleException(
+                    "Suất chiếu đã hủy hoặc đã bắt đầu.");
+            }
+
+            // 3. Kiểm tra ghế thuộc phòng chiếu
+            var seats = await _db.Seats
+                .AsNoTracking()
+                .Where(s =>
+                    seatIds.Contains(s.Id) &&
+                    s.RoomId == showtime.RoomId &&
+                    s.IsActive)
+                .Select(s => new
+                {
+                    s.Id,
+                    s.SeatRow,
+                    s.SeatNumber,
+                    s.ExtraPrice
+                })
+                .ToListAsync(ct);
+
+            if (seats.Count != seatIds.Count)
+            {
+                throw new BookingRuleException(
+                    "Có ghế không hợp lệ cho suất chiếu này.");
+            }
 
             // 4a. Tìm những đơn Pending đã hết hạn
             // đang giữ các ghế mà khách hàng muốn đặt

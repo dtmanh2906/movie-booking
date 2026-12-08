@@ -5,7 +5,7 @@ using Microsoft.OpenApi;
 
 namespace CinemaBooking.Api.Auth;
 
-public sealed class BearerSecurityTransformer :
+public sealed class BearerSecurityTransformer(IAuthorizationPolicyProvider policies) :
     IOpenApiDocumentTransformer, IOpenApiOperationTransformer
 {
     public Task TransformAsync(
@@ -26,7 +26,7 @@ public sealed class BearerSecurityTransformer :
         return Task.CompletedTask;
     }
 
-    public Task TransformAsync(
+    public async Task TransformAsync(
         OpenApiOperation operation,
         OpenApiOperationTransformerContext context,
         CancellationToken cancellationToken)
@@ -34,11 +34,15 @@ public sealed class BearerSecurityTransformer :
         var metadata = context.Description.ActionDescriptor.EndpointMetadata;
 
         // AllowAnonymous được ưu tiên, kể cả khi controller có Authorize.
-        if (metadata.OfType<IAllowAnonymous>().Any()
-            || !metadata.OfType<IAuthorizeData>().Any())
+        if (metadata.OfType<IAllowAnonymous>().Any())
         {
-            return Task.CompletedTask;
+            return;
         }
+
+        // Tài liệu cũng phải mô tả endpoint được bảo vệ bởi FallbackPolicy.
+        if (!metadata.OfType<IAuthorizeData>().Any()
+            && await policies.GetFallbackPolicyAsync() is null)
+            return;
 
         // Chỉ mô tả JWT cho operation cần đăng nhập, không đặt security toàn tài liệu.
         operation.Security ??= [];
@@ -48,6 +52,5 @@ public sealed class BearerSecurityTransformer :
                 JwtBearerDefaults.AuthenticationScheme, context.Document)] = []
         });
 
-        return Task.CompletedTask;
     }
 }
