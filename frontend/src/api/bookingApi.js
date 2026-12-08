@@ -1,5 +1,22 @@
 import axiosClient from './axiosClient';
 
+export async function getMyBookings(page = 1, options = {}) {
+  const response = await axiosClient.get('/api/bookings/my', {
+    params: { page, pageSize: 50 },
+    signal: options.signal,
+  });
+  return response.data;
+}
+
+export async function createBookingPayment(bookingId, options = {}) {
+  const response = await axiosClient.post(
+    `/api/bookings/${encodeURIComponent(bookingId)}/pay`,
+    undefined,
+    { signal: options.signal }
+  );
+  return response.data;
+}
+
 /**
  * Lấy sơ đồ ghế của một suất chiếu.
  * Khớp hợp đồng Backend: GET /api/showtimes/{showtimeId}/seats -> SeatMapDto

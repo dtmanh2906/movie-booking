@@ -4,6 +4,7 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="referrer" content="no-referrer" />
     <meta
       name="description"
       content="MovieBooking - Hệ thống tra cứu lịch chiếu và đặt vé xem phim trực tuyến đa chi nhánh."
@@ -11,26 +12,18 @@
     <title>MovieBooking — Tra cứu phim & lịch chiếu</title>
     <script>
       (function () {
-        var theme = 'dark';
+        var preference = 'system';
         try {
-          var saved = localStorage.getItem('moviebooking-theme');
-          if (saved === 'light' || saved === 'dark') {
-            theme = saved;
-          } else if (typeof window.matchMedia === 'function') {
-            if (window.matchMedia('(prefers-color-scheme: light)').matches) {
-              theme = 'light';
-            } else if (window.matchMedia('(prefers-color-scheme: dark)').matches) {
-              theme = 'dark';
-            }
+          var saved = localStorage.getItem('theme');
+          if (saved === 'light' || saved === 'dark' || saved === 'system') preference = saved;
+          else {
+            var previous = localStorage.getItem('moviebooking-theme');
+            if (previous === 'light' || previous === 'dark') preference = previous;
           }
-        } catch {
-          if (
-            typeof window.matchMedia === 'function' &&
-            window.matchMedia('(prefers-color-scheme: light)').matches
-          ) {
-            theme = 'light';
-          }
-        }
+        } catch { /* Giao diện vẫn theo hệ thống khi bộ nhớ bị chặn. */ }
+        var theme = preference === 'system'
+          ? (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+          : preference;
         document.documentElement.setAttribute('data-theme', theme);
         document.documentElement.style.colorScheme = theme;
       })();

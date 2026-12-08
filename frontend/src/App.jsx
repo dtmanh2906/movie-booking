@@ -9,6 +9,9 @@ import { MovieDetailPage } from './pages/MovieDetailPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { SeatSelectionPage } from './pages/SeatSelectionPage';
+import { PaymentResultPage } from './pages/PaymentResultPage';
+import { MyTicketsPage } from './pages/MyTicketsPage';
+import { SettingsPage } from './pages/SettingsPage';
 import { ThemeProvider } from './styles/ThemeContext';
 
 /**
@@ -26,6 +29,9 @@ function App() {
               <Route path="/showtimes/:id/seats" element={<SeatSelectionPage />} />
               <Route path="/login" element={<LoginPage />} />
               <Route path="/register" element={<RegisterPage />} />
+              <Route path="/payment/result" element={<PaymentResultPage />} />
+              <Route path="/settings" element={<SettingsPage />} />
+              <Route path="/my-tickets" element={<ProtectedRoute requiredRole="Customer"><MyTicketsPage /></ProtectedRoute>} />
               <Route
                 path="/bookings/:id"
                 element={
