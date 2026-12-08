@@ -360,6 +360,40 @@ public class PaymentCallbackTests(ApiFactory baseFactory) : IAsyncLifetime
         Assert.Single(_logs.Warnings);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Ipn_ValidCallbackForCancelledShowtime_RecordsMoneyAndWarnsWithoutReclaimingSeats(bool active)
+    {
+        var data = await ArrangeAsync();
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            // Mô phỏng dữ liệu cũ/ghi ngoài service; không dùng Admin để vượt quy tắc mới.
+            await db.Showtimes.Where(s => s.Id == data.Booking.ShowtimeId)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.IsCancelled, true));
+            if (!active)
+            {
+                await db.Bookings.Where(b => b.Id == data.Booking.Id)
+                    .ExecuteUpdateAsync(s => s.SetProperty(b => b.Status, BookingStatus.Expired));
+                await db.BookingDetails.Where(d => d.BookingId == data.Booking.Id)
+                    .ExecuteUpdateAsync(s => s.SetProperty(d => d.IsActive, false));
+            }
+        }
+        await IpnAsync(Callback(data.Payment), "00");
+        var saved = await SnapshotAsync(data.Booking.Id);
+        Assert.Equal(PaymentStatus.Success, Assert.Single(saved.Payments).PaymentStatus);
+        Assert.Equal(active ? BookingStatus.Paid : BookingStatus.Expired, saved.Booking.Status);
+        Assert.All(saved.Details, d => Assert.Equal(active, d.IsActive));
+        Assert.Single(_logs.Warnings);
+        await IpnAsync(Callback(data.Payment), "02");
+        AssertUnchanged(saved, await SnapshotAsync(data.Booking.Id));
+        Assert.Single(_logs.Warnings);
+        using var verifyScope = _factory.Services.CreateScope();
+        Assert.True(await verifyScope.ServiceProvider.GetRequiredService<AppDbContext>().Showtimes
+            .AnyAsync(s => s.Id == data.Booking.ShowtimeId && s.IsCancelled));
+    }
+
     private async Task<(Booking Booking, Payment Payment)> ArrangeAsync()
     {
         var userId = (await baseFactory.CreateUsersAsync(1))[0];

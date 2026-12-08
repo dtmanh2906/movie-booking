@@ -28,6 +28,7 @@ using Microsoft.Data.SqlClient;
 using CinemaBooking.Application.Payments;
 using CinemaBooking.Infrastructure.Payments;
 using Microsoft.Extensions.Options;
+using Microsoft.AspNetCore.Authorization;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -188,8 +189,13 @@ builder.Services
             };
     });
 
-// Đăng ký dịch vụ phân quyền
-builder.Services.AddAuthorization();
+// Mặc định yêu cầu JWT; endpoint công khai phải chủ đích khai báo AllowAnonymous.
+builder.Services.AddAuthorization(options =>
+{
+    options.FallbackPolicy = new AuthorizationPolicyBuilder()
+        .RequireAuthenticatedUser()
+        .Build();
+});
 // CORS cho ứng dụng React
 const string CorsPolicy = "Frontend";
 
@@ -220,8 +226,8 @@ app.UseExceptionHandler();
 // Cấu hình tài liệu API
 if (app.Environment.IsDevelopment())
 {
-    app.MapOpenApi();
-    app.MapScalarApiReference();
+    app.MapOpenApi().AllowAnonymous();
+    app.MapScalarApiReference().AllowAnonymous();
 }
 
 app.UseHttpsRedirection();

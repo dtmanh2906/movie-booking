@@ -20,8 +20,12 @@ public class BookingExpiryService : IBookingExpiryService
     {
         var now = _clock.GetUtcNow().UtcDateTime;
 
-        // Kiểm tra trạng thái ngay trong UPDATE để không ghi đè đơn đã Paid.
+        // Graph deadlock cho thấy expiry khóa index Status/ExpiresAt trước PK, còn Cancel làm ngược lại.
+        // Đọc/khóa cập nhật từ PK trước để không giữ U ở index trạng thái trong lúc chờ PK.
+        // UPDLOCK giữ điều kiện Pending của query nguồn đến hết UPDATE, kể cả EF dùng derived query.
+        // Giữ conditional UPDATE và hai bước độc lập; không đổi isolation level hoặc tự retry.
         var expired = await _db.Bookings
+            .FromSqlRaw("SELECT * FROM [dbo].[Bookings] WITH (INDEX([PK_Bookings]), UPDLOCK)")
             .Where(b => b.Status == BookingStatus.Pending && b.ExpiresAt <= now)
             .ExecuteUpdateAsync(
                 setters => setters.SetProperty(b => b.Status, BookingStatus.Expired),

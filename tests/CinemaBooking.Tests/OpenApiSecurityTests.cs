@@ -55,7 +55,9 @@ public class OpenApiSecurityTests(ApiFactory factory)
             ("/api/movies/{slug}/showtimes", "get"),
             ("/api/genres", "get"),
             ("/api/cinemas", "get"),
-            ("/api/showtimes/{showtimeId}/seats", "get")
+            ("/api/showtimes/{showtimeId}/seats", "get"),
+            ("/api/payments/vnpay-ipn", "get"),
+            ("/api/payments/vnpay-return", "get")
         ];
         foreach (var (path, method) in publicOperations)
         {
@@ -80,6 +82,7 @@ public class OpenApiSecurityTests(ApiFactory factory)
         var paths = json.RootElement.GetProperty("paths");
         AssertBearerRequirement(paths.GetProperty("/qa-openapi/protected").GetProperty("get"));
         AssertNoSecurityRequirement(paths.GetProperty("/qa-openapi/anonymous").GetProperty("get"));
+        AssertBearerRequirement(paths.GetProperty("/qa-fallback").GetProperty("get"));
 
         using var protectedResponse = await client.GetAsync("/qa-openapi/protected");
         using var anonymousResponse = await client.GetAsync("/qa-openapi/anonymous");

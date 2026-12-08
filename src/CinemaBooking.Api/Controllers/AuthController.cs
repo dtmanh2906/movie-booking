@@ -14,6 +14,7 @@ public class AuthController(IAuthService authService)
     : ControllerBase
 {
     // POST /api/auth/register
+    [AllowAnonymous]
     [HttpPost("register")]
     public async Task<ActionResult<AuthResponse>> Register(
         RegisterRequest request)
@@ -27,6 +28,7 @@ public class AuthController(IAuthService authService)
     }
 
     // POST /api/auth/login
+    [AllowAnonymous]
     [HttpPost("login")]
     public async Task<ActionResult<AuthResponse>> Login(
         LoginRequest request)

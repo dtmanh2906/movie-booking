@@ -73,7 +73,11 @@ public class PaymentService(AppDbContext db, IPaymentGateway gateway, TimeProvid
                         .SetProperty(b => b.PaidAt, (DateTime?)now), ct);
                 // Gồm đơn hết hạn/hủy, đã Paid bởi payment khác hoặc dữ liệu ghế/giá không còn khớp.
                 // Không lấy lại ghế, không ghi đè PaidAt; chuyển đối soát/hoàn tiền thủ công.
-                review = paid == 0;
+                // Dữ liệu cũ hoặc ghi ngoài service có thể để payment thuộc suất đã hủy.
+                // Vẫn xử lý IPN hợp lệ theo quy tắc hiện tại, nhưng luôn cảnh báo đối soát.
+                var cancelledShowtime = await db.Bookings.Where(b => b.Id == payment.BookingId)
+                    .Select(b => b.Showtime.IsCancelled).SingleAsync(ct);
+                review = paid == 0 || cancelledShowtime;
             }
 
             await transaction.CommitAsync(ct);
@@ -109,62 +113,70 @@ public class PaymentService(AppDbContext db, IPaymentGateway gateway, TimeProvid
     public async Task<PaymentLinkDto> CreateAsync(
         int bookingId, int userId, string clientIp, CancellationToken ct = default)
     {
-        for (var attempt = 0; attempt < 3; attempt++)
+        var strategy = db.Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync(async () =>
         {
-            var booking = await GetPayableBookingAsync(bookingId, userId, ct);
-            var payment = await db.Payments.AsNoTracking().SingleOrDefaultAsync(p =>
-                p.BookingId == bookingId && p.PaymentStatus == PaymentStatus.Pending, ct);
-
-            if (payment is null)
+            db.ChangeTracker.Clear();
+            for (var attempt = 0; attempt < 3; attempt++)
             {
-                var now = clock.GetUtcNow().UtcDateTime;
-                payment = new Payment
-                {
-                    BookingId = booking.Id,
-                    PaymentMethod = gateway.Name,
-                    TxnRef = booking.BookingCode + now.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture)
-                        + Convert.ToHexString(RandomNumberGenerator.GetBytes(12)),
-                    Amount = booking.TotalAmount,
-                    PaymentStatus = PaymentStatus.Pending,
-                    CreatedAt = now
-                };
+                // Chỉ tra ID suất của đơn chính chủ; trạng thái sẽ được đọc lại sau khi lấy khóa.
+                var showtimeId = await db.Bookings.AsNoTracking().Where(b => b.Id == bookingId && b.UserId == userId)
+                    .Select(b => (int?)b.ShowtimeId).SingleOrDefaultAsync(ct)
+                    ?? throw new NotFoundException("Không tìm thấy đơn đặt vé.");
+                await using var transaction = await db.Database.BeginTransactionAsync(ct);
+                await ShowtimeTransactionLock.AcquireAsync(db, showtimeId, exclusive: false, ct);
+                var booking = await GetPayableBookingAsync(bookingId, userId, ct);
+                var payment = await db.Payments.AsNoTracking().SingleOrDefaultAsync(p =>
+                    p.BookingId == bookingId && p.PaymentStatus == PaymentStatus.Pending, ct);
 
-                // Kiểm tra dữ liệu gateway trước INSERT, tránh lưu giao dịch không tạo được URL.
-                CreateLink(payment, booking, clientIp);
-                db.Payments.Add(payment);
-                try
+                if (payment is null)
                 {
-                    await db.SaveChangesAsync(ct);
+                    var now = clock.GetUtcNow().UtcDateTime;
+                    payment = new Payment
+                    {
+                        BookingId = booking.Id,
+                        PaymentMethod = gateway.Name,
+                        TxnRef = booking.BookingCode + now.ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture)
+                            + Convert.ToHexString(RandomNumberGenerator.GetBytes(12)),
+                        Amount = booking.TotalAmount,
+                        PaymentStatus = PaymentStatus.Pending,
+                        CreatedAt = now
+                    };
+
+                    CreateLink(payment, booking, clientIp);
+                    db.Payments.Add(payment);
+                    try
+                    {
+                        await db.SaveChangesAsync(ct);
+                    }
+                    catch (DbUpdateException ex) when (IsUniqueViolation(ex, PendingIndex) || IsUniqueViolation(ex, TxnRefIndex))
+                    {
+                        db.Entry(payment).State = EntityState.Detached;
+                        // Dispose rollback cả transaction trước lần sau: không phụ thuộc savepoint/MARS.
+                        // Lần sau đọc payment của request thắng hoặc sinh TxnRef mới, tối đa ba lần.
+                        continue;
+                    }
                 }
-                catch (DbUpdateException ex) when (IsUniqueViolation(ex, PendingIndex))
-                {
-                    // INSERT đơn lẻ đã rollback. Bỏ entity lỗi trước khi đọc payment của request thắng.
-                    db.Entry(payment).State = EntityState.Detached;
-                    payment = await db.Payments.AsNoTracking().SingleOrDefaultAsync(p =>
-                        p.BookingId == bookingId && p.PaymentStatus == PaymentStatus.Pending, ct);
-                    if (payment is null) continue;
-                }
-                catch (DbUpdateException ex) when (IsUniqueViolation(ex, TxnRefIndex))
-                {
-                    db.Entry(payment).State = EntityState.Detached;
-                    continue; // Trùng TxnRef thực sự: sinh mã mới, tối đa ba lần.
-                }
+
+                // Giữ Shared đến commit: Admin không thể hủy suất trước khi INSERT hoàn tất.
+                await transaction.CommitAsync(ct);
+                // Idempotency: giữ Amount/TxnRef/CreatedAt; kiểm tra lại đơn trước khi trả URL.
+                booking = await GetPayableBookingAsync(bookingId, userId, ct);
+                return CreateLink(payment, booking, clientIp);
             }
 
-            // Idempotency: giữ Amount/TxnRef/CreatedAt; đọc lại đơn sau INSERT hoặc chờ request thắng.
-            booking = await GetPayableBookingAsync(bookingId, userId, ct);
-            return CreateLink(payment, booking, clientIp);
-        }
-
-        throw new ConflictException("Chưa thể tạo giao dịch thanh toán, vui lòng thử lại.");
+            throw new ConflictException("Chưa thể tạo giao dịch thanh toán, vui lòng thử lại.");
+        });
     }
 
     private async Task<Booking> GetPayableBookingAsync(int bookingId, int userId, CancellationToken ct)
     {
         // Quyền sở hữu luôn lấy từ sub của JWT đã xác thực, lọc ngay trong SQL.
-        var booking = await db.Bookings.AsNoTracking()
+        var booking = await db.Bookings.AsNoTracking().Include(b => b.Showtime)
             .SingleOrDefaultAsync(b => b.Id == bookingId && b.UserId == userId, ct)
             ?? throw new NotFoundException("Không tìm thấy đơn đặt vé.");
+        if (booking.Showtime.IsCancelled)
+            throw new ConflictException("Không thể tạo thanh toán cho suất chiếu đã hủy.");
         if (booking.Status != BookingStatus.Pending
             || booking.ExpiresAt <= clock.GetUtcNow().UtcDateTime.AddSeconds(60))
             throw new ConflictException("Đơn phải đang Pending và còn hơn 60 giây để thanh toán.");

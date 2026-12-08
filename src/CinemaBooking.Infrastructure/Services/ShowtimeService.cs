@@ -63,6 +63,19 @@ public class ShowtimeService(AppDbContext db) : IShowtimeService
 
     public async Task<ShowtimeDto> UpdateAsync(int id, UpdateShowtimeRequest request, CancellationToken cancellationToken = default)
     {
+        var strategy = db.Database.CreateExecutionStrategy();
+        return await strategy.ExecuteAsync(async () =>
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+            await ShowtimeTransactionLock.AcquireAsync(db, id, exclusive: true, cancellationToken);
+            var result = await UpdateLockedAsync(id, request, cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            return result;
+        });
+    }
+
+    private async Task<ShowtimeDto> UpdateLockedAsync(int id, UpdateShowtimeRequest request, CancellationToken cancellationToken)
+    {
         var showtime = await FindAsync(id, cancellationToken);
         if (showtime.IsCancelled) throw new ConflictException("Không thể cập nhật suất chiếu đã hủy.");
         if (showtime.StartTime <= DateTime.UtcNow)
@@ -75,9 +88,8 @@ public class ShowtimeService(AppDbContext db) : IShowtimeService
         var end = showtime.EndTime;
         if (start != showtime.StartTime)
         {
-            // Mọi Booking, kể cả đã hết hạn/hủy, đều chặn thay đổi lịch theo phạm vi MVP.
-            if (await db.Bookings.AsNoTracking().AnyAsync(b => b.ShowtimeId == id, cancellationToken))
-                throw new ConflictException("Suất chiếu đã có Booking, chỉ được đổi giá vé.");
+            if (await db.BookingDetails.AsNoTracking().AnyAsync(d => d.ShowtimeId == id && d.IsActive, cancellationToken))
+                throw new ConflictException("Không thể đổi phòng hoặc giờ chiếu khi còn BookingDetail đang hoạt động; chỉ được đổi giá vé.");
             var duration = await db.Movies.AsNoTracking().Where(m => m.Id == showtime.MovieId)
                 .Select(m => m.Duration).SingleAsync(cancellationToken);
             end = CalculateEnd(start, duration);
@@ -88,24 +100,43 @@ public class ShowtimeService(AppDbContext db) : IShowtimeService
         if (showtime.StartTime <= DateTime.UtcNow)
             throw new ConflictException("Suất chiếu đã bắt đầu trong lúc xử lý.");
         EnsureFuture(start);
-        showtime.StartTime = start;
-        showtime.EndTime = end;
-        showtime.TicketPrice = request.TicketPrice ?? showtime.TicketPrice;
-        await db.SaveChangesAsync(cancellationToken);
+        var scheduleChanged = start != showtime.StartTime || end != showtime.EndTime;
+        // Khóa Exclusive giữ đến commit; Booking chỉ INSERT sau khi lấy Shared cùng tài nguyên.
+        // Điều kiện trong UPDATE là kiểm tra phòng vệ, không thay thế cơ chế khóa chung.
+        // So khớp lịch cũ để không ghi đè một lần sửa/hủy đồng thời; giá đơn cũ không đổi.
+        var updated = await db.Showtimes.Where(s => s.Id == id && !s.IsCancelled
+            && s.RoomId == showtime.RoomId && s.StartTime == showtime.StartTime && s.EndTime == showtime.EndTime
+            && s.StartTime > DateTime.UtcNow
+            && (!scheduleChanged || !db.BookingDetails.Any(d => d.ShowtimeId == id && d.IsActive)))
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(s => s.StartTime, start)
+                .SetProperty(s => s.EndTime, end)
+                .SetProperty(s => s.TicketPrice, s => request.TicketPrice ?? s.TicketPrice), cancellationToken);
+        if (updated == 0)
+            throw new ConflictException("Không thể đổi lịch: suất chiếu đã thay đổi, đã bắt đầu hoặc có BookingDetail đang hoạt động.");
         return await GetByIdAsync(id, cancellationToken);
     }
 
     public async Task CancelAsync(int id, CancellationToken cancellationToken = default)
     {
-        var showtime = await FindAsync(id, cancellationToken);
-        if (await db.BookingDetails.AsNoTracking().AnyAsync(d => d.ShowtimeId == id && d.IsActive, cancellationToken))
-            throw new ConflictException("Không thể hủy suất chiếu có vé đang hoạt động.");
-        showtime.IsCancelled = true;
-        await db.SaveChangesAsync(cancellationToken);
+        var strategy = db.Database.CreateExecutionStrategy();
+        await strategy.ExecuteAsync(async () =>
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+            await ShowtimeTransactionLock.AcquireAsync(db, id, exclusive: true, cancellationToken);
+            _ = await FindAsync(id, cancellationToken);
+            // Không lọc theo trạng thái Booking: detail active luôn cản hủy, kể cả hold đã quá hạn.
+            if (await db.BookingDetails.AsNoTracking().AnyAsync(d => d.ShowtimeId == id && d.IsActive, cancellationToken))
+                throw new ConflictException("Không thể hủy suất chiếu khi còn đơn đặt vé đang giữ ghế hoặc đã thanh toán.");
+            // Chỉ hủy suất; không đổi Booking/Payment, không tự nhả ghế hay hoàn tiền.
+            await db.Showtimes.Where(s => s.Id == id && !s.IsCancelled)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(s => s.IsCancelled, true), cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        });
     }
 
     private async Task<Showtime> FindAsync(int id, CancellationToken cancellationToken) =>
-        await db.Showtimes.FirstOrDefaultAsync(s => s.Id == id, cancellationToken)
+        await db.Showtimes.AsNoTracking().FirstOrDefaultAsync(s => s.Id == id, cancellationToken)
         ?? throw new NotFoundException($"Không tìm thấy suất chiếu có id {id}.");
 
     private async Task EnsureNoOverlapAsync(int roomId, DateTime start, DateTime end, int? excludeId, CancellationToken cancellationToken)

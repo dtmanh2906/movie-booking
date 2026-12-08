@@ -15,6 +15,9 @@ namespace CinemaBooking.Tests;
 
 public class ApiFactory : WebApplicationFactory<Program>
 {
+    // Host phụ chỉ thay môi trường để kiểm tra giới hạn Scalar/OpenAPI; guard DB vẫn áp dụng.
+    protected virtual string HostEnvironment => "Testing";
+
     private readonly string _jwtKey =
         Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
 
@@ -70,7 +73,7 @@ public class ApiFactory : WebApplicationFactory<Program>
         // Chỉ chuẩn hóa sau khi kiểm tra đích, tránh localhost chọn IPv6.
         sql.DataSource = "tcp:127.0.0.1,1433";
 
-        builder.UseEnvironment("Testing");
+        builder.UseEnvironment(HostEnvironment);
 
         // Truyền cấu hình trước khi Program.cs đọc chúng
         builder.ConfigureHostConfiguration(configuration =>
