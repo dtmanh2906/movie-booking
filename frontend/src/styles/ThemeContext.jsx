@@ -1,36 +1,26 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useLayoutEffect, useState, useSyncExternalStore } from 'react';
 import { ConfigProvider } from 'antd';
+import viVN from 'antd/locale/vi_VN';
 import { getAntdTheme } from './themeConfig';
+import { readThemePreference } from '../utils/themePreference';
 
-const THEME_STORAGE_KEY = 'moviebooking-theme';
+const THEME_STORAGE_KEY = 'theme';
 
 const ThemeContext = createContext(null);
 
 function detectSystemTheme() {
-  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
-    if (window.matchMedia('(prefers-color-scheme: light)').matches) {
-      return 'light';
-    }
-    if (window.matchMedia('(prefers-color-scheme: dark)').matches) {
-      return 'dark';
-    }
-  }
-  return 'dark';
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
 }
 
 function getInitialTheme() {
-  // Ưu tiên: lựa chọn hợp lệ trong localStorage -> prefers-color-scheme -> dark
-  // Không tự ghi prefers-color-scheme vào localStorage khi người dùng chưa chọn.
   try {
-    const saved = localStorage.getItem(THEME_STORAGE_KEY);
-    if (saved === 'light' || saved === 'dark') {
-      return saved;
-    }
+    return readThemePreference(localStorage);
   } catch {
     // Bỏ qua lỗi đọc localStorage ở trình duyệt chế độ riêng tư
   }
 
-  return detectSystemTheme();
+  return 'system';
 }
 
 function persistUserTheme(mode) {
@@ -42,16 +32,24 @@ function persistUserTheme(mode) {
 }
 
 export function ThemeProvider({ children }) {
-  const [themeMode, setThemeModeState] = useState(getInitialTheme);
+  const [themePreference, setThemeModeState] = useState(getInitialTheme);
+  const subscribe = useCallback((onChange) => {
+    if (themePreference !== 'system' || typeof window.matchMedia !== 'function') return () => {};
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    media.addEventListener('change', onChange);
+    return () => media.removeEventListener('change', onChange);
+  }, [themePreference]);
+  const systemTheme = useSyncExternalStore(subscribe, detectSystemTheme, () => 'light');
+  const themeMode = themePreference === 'system' ? systemTheme : themePreference;
 
   // Chỉ đồng bộ DOM theo state, không tự ý ghi System Theme vào localStorage
-  useEffect(() => {
+  useLayoutEffect(() => {
     document.documentElement.setAttribute('data-theme', themeMode);
     document.documentElement.style.colorScheme = themeMode;
   }, [themeMode]);
 
   const setThemeMode = (nextMode) => {
-    if (nextMode !== 'light' && nextMode !== 'dark') {
+    if (!['light', 'dark', 'system'].includes(nextMode)) {
       return;
     }
     persistUserTheme(nextMode);
@@ -65,8 +63,8 @@ export function ThemeProvider({ children }) {
   };
 
   return (
-    <ThemeContext.Provider value={{ themeMode, setThemeMode, toggleTheme }}>
-      <ConfigProvider theme={getAntdTheme(themeMode)}>{children}</ConfigProvider>
+    <ThemeContext.Provider value={{ themeMode, themePreference, setThemeMode, toggleTheme }}>
+      <ConfigProvider locale={viVN} theme={getAntdTheme(themeMode)}>{children}</ConfigProvider>
     </ThemeContext.Provider>
   );
 }

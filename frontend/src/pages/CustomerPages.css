@@ -1,0 +1,32 @@
+.mb-customer-page { padding-block: var(--space-6); }
+.mb-customer-page h1 { margin: 0 0 var(--space-3); font-size: var(--text-3xl); }
+.mb-customer-intro { color: var(--color-text-secondary); margin-bottom: var(--space-6); }
+.mb-customer-panel { padding: var(--space-6); }
+.mb-customer-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--space-3); }
+.mb-payment-result { max-width: 800px; margin: var(--space-6) auto; padding: var(--space-6); }
+.mb-payment-result h1 { font-size: var(--text-2xl); }
+.mb-ticket-group { margin-block: var(--space-8); }
+.mb-ticket-group h2 { font-size: var(--text-xl); }
+.mb-ticket-group h2 span { color: var(--color-text-muted); font-weight: 400; }
+.mb-ticket-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-5); }
+.mb-ticket { display: flex; min-width: 0; overflow-wrap: anywhere; }
+.mb-ticket__body { flex: 1; padding: var(--space-5); min-width: 0; }
+.mb-ticket__body h3 { font-size: var(--text-lg); margin: var(--space-4) 0 var(--space-2); }
+.mb-ticket__body p { color: var(--color-text-secondary); margin-block: var(--space-2); }
+.mb-ticket .mb-booking-status { gap: var(--space-2); }
+.mb-ticket__stub { display: flex; flex-direction: column; justify-content: center; gap: var(--space-3); padding: var(--space-4); border-left: 1px solid var(--color-border-strong); min-width: 145px; }
+.mb-ticket__stub > span { font-size: var(--text-xs); color: var(--color-text-muted); }
+.mb-ticket__stub strong { font-family: var(--font-mono); }
+.mb-ticket--paid .mb-ticket__stub { border-left-style: dashed; border-left-width: 2px; }
+.mb-ticket-pagination { margin-top: var(--space-6); color: var(--color-text-secondary); }
+.mb-theme-options { display: flex; flex-wrap: wrap; gap: var(--space-4); }
+.mb-theme-options .ant-radio-wrapper { margin: 0; padding: var(--space-4); border: 1px solid var(--color-border-strong); border-radius: var(--radius-md); }
+@media (max-width: 1100px) { .mb-ticket-list { grid-template-columns: 1fr; } }
+@media (max-width: 479.98px) {
+  .mb-ticket { flex-direction: column; }
+  .mb-ticket__stub, .mb-ticket--paid .mb-ticket__stub { border-left: 0; border-top: 2px dashed var(--color-border-strong); }
+  .mb-payment-result { padding: var(--space-4); }
+  .mb-payment-result .ant-result { padding: var(--space-6) 0; }
+  .mb-customer-actions { flex-direction: column; align-items: stretch; }
+  .mb-theme-options { flex-direction: column; }
+}

@@ -79,6 +79,11 @@ export function sanitizeRedirectPath(rawRedirect, fallback = '/') {
     return fallback;
   }
 
+  // Không chuyển query có chữ ký thanh toán sang route đăng nhập/đăng ký.
+  if (decodedPathname.replace(/\/+$/, '').toLowerCase() === '/payment/result') {
+    return '/my-tickets';
+  }
+
   const finalPath = `${parsed.pathname}${parsed.search}${parsed.hash}`;
   if (
     !finalPath.startsWith('/') ||

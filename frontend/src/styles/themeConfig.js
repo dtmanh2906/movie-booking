@@ -40,6 +40,17 @@ export function getAntdTheme(mode) {
         borderRadius: 10,
         fontWeight: 600,
         primaryShadow: 'none',
+        // Đảm bảo tương phản chữ nút default khi hover/active trong Dark Mode >= 4.5:1
+        ...(isDark
+          ? {
+              defaultHoverBg: '#1C1E26',
+              defaultHoverColor: '#FF949A',
+              defaultHoverBorderColor: '#FF6B73',
+              defaultActiveBg: '#1C1E26',
+              defaultActiveColor: '#FF949A',
+              defaultActiveBorderColor: '#FF949A',
+            }
+          : {}),
       },
       Card: {
         borderRadiusLG: 14,

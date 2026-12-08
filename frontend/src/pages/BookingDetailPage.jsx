@@ -1,7 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Button, Modal, Result, Skeleton, message } from 'antd';
 import { Link, useParams } from 'react-router-dom';
-import { cancelBooking, getBookingDetail } from '../api/bookingApi';
+import { cancelBooking, createBookingPayment, getBookingDetail } from '../api/bookingApi';
+import {
+  canPayBooking, createBookingClock, createPaymentOperation, PAYMENT_TIME_NOTICE,
+  paymentConflictMessage, recoverPaymentOperation, settlePaymentOperation, validatePaymentUrl,
+} from '../utils/paymentHelpers';
 import { useCountdown } from '../hooks/useCountdown';
 import {
   getCurrentAuthSessionGen,
@@ -130,6 +134,13 @@ function BookingDetailContent({ bookingId }) {
   const [cancelModalOpen, setCancelModalOpen] = useState(false);
   const [isCancelling, setIsCancelling] = useState(false);
   const [cancelError, setCancelError] = useState(null);
+  const [isPaying, setIsPaying] = useState(false);
+  const [paymentError, setPaymentError] = useState(null);
+  const [navigationState, setNavigationState] = useState('idle');
+  const paymentRef = useRef(null);
+  const bookingClockRef = useRef(() => NaN);
+  const deferredSyncRef = useRef(false);
+  const paymentConflictRef = useRef(false);
 
   const [liveShowtimePassed, setLiveShowtimePassed] = useState({
     token: '',
@@ -158,6 +169,8 @@ function BookingDetailContent({ bookingId }) {
       cancelSeqRef.current += 1;
       syncInFlightRef.current = false;
       cancellingRef.current = false;
+      paymentRef.current?.abort();
+      paymentRef.current = null;
       if (activeFetchControllerRef.current) {
         activeFetchControllerRef.current.abort();
         activeFetchControllerRef.current = null;
@@ -194,6 +207,8 @@ function BookingDetailContent({ bookingId }) {
           return;
         }
 
+        bookingClockRef.current = createBookingClock(data);
+        setPaymentError(null);
         setState((prev) => ({
           loading: false,
           booking: data,
@@ -253,13 +268,21 @@ function BookingDetailContent({ bookingId }) {
    * để đảm bảo hủy GET cũ và luôn lấy dữ liệu mới nhất.
    */
   const syncBookingFromServer = useCallback(
-    async ({ force = false } = {}) => {
+    async ({ force = false, afterMutation = false, recoveryOperation = null } = {}) => {
       if (!isMountedRef.current) {
-        return;
+        return false;
+      }
+      if (recoveryOperation && (paymentRef.current !== recoveryOperation || !recoveryOperation.isScopeCurrent())) {
+        return false;
       }
 
-      if (!force && (syncInFlightRef.current || cancellingRef.current)) {
-        return;
+      // Không chạy GET cạnh tranh với POST. POST sẽ đồng bộ lại sau khi giải phóng khóa.
+      if ((paymentRef.current && paymentRef.current !== recoveryOperation) || (cancellingRef.current && !afterMutation)) {
+        deferredSyncRef.current = true;
+        return false;
+      }
+      if (!force && syncInFlightRef.current) {
+        return false;
       }
 
       if (activeFetchControllerRef.current) {
@@ -277,6 +300,7 @@ function BookingDetailContent({ bookingId }) {
       syncInFlightRef.current = true;
       setIsSyncingStatus(true);
       setSyncError(null);
+      setPaymentError(null);
 
       try {
         const data = await getBookingDetail(capturedBookingId, {
@@ -290,9 +314,13 @@ function BookingDetailContent({ bookingId }) {
           activeBookingIdRef.current !== capturedBookingId ||
           getCurrentAuthSessionGen() !== capturedSessionGen
         ) {
-          return;
+          return false;
         }
 
+        bookingClockRef.current = createBookingClock(data);
+        setPaymentError(paymentConflictRef.current
+          ? paymentConflictMessage(data, bookingClockRef.current()) : null);
+        paymentConflictRef.current = false;
         setState((prev) => ({
           loading: false,
           booking: data,
@@ -307,6 +335,7 @@ function BookingDetailContent({ bookingId }) {
           setCancelModalOpen(false);
           setCancelError(null);
         }
+        return true;
       } catch (error) {
         if (
           !isMountedRef.current ||
@@ -318,6 +347,7 @@ function BookingDetailContent({ bookingId }) {
         }
 
         const status = error?.response?.status ?? null;
+        paymentConflictRef.current = false;
 
         if (status === 401) {
           handleUnauthorizedError(error, capturedSessionGen);
@@ -358,20 +388,65 @@ function BookingDetailContent({ bookingId }) {
           }
         }
       }
+      return false;
     },
     [bookingId]
   );
 
   const handleCountdownExpire = useCallback(() => {
-    if (cancellingRef.current || syncInFlightRef.current) {
+    if (paymentRef.current?.isNavigating()) {
+      deferredSyncRef.current = true;
+      setNavigationState((prev) => prev === 'navigating' ? 'slow' : prev);
+      // Đối chiếu khi về 00:00 nhưng không nhả khóa điều hướng hoặc tự phục hồi.
+      if (!syncInFlightRef.current) {
+        void syncBookingFromServer({ force: true, recoveryOperation: paymentRef.current });
+      }
       return;
     }
-    syncBookingFromServer();
-  }, [syncBookingFromServer]);
-
-  const handleManualSyncRetry = useCallback(() => {
+    if (paymentRef.current || cancellingRef.current) {
+      deferredSyncRef.current = true;
+      // Vô hiệu hóa response POST cũ ngay; abort không chứng minh server đã rollback.
+      paymentRef.current?.abort();
+      return;
+    }
     syncBookingFromServer({ force: true });
   }, [syncBookingFromServer]);
+
+  const recoverPaymentNavigation = useCallback(({ restored = false } = {}) => {
+    return recoverPaymentOperation({
+      operation: paymentRef.current, paymentRef, restored,
+      stopNavigation: () => { if (typeof window.stop === 'function') window.stop(); },
+      synchronize: async (operation) => {
+        deferredSyncRef.current = false;
+        return syncBookingFromServer({ force: true, recoveryOperation: operation });
+      },
+      onState: (phase) => {
+        setNavigationState(phase);
+        if (phase === 'idle') {
+          deferredSyncRef.current = false;
+          setIsPaying(false);
+        }
+      },
+    });
+  }, [syncBookingFromServer]);
+
+  useEffect(() => {
+    const onPageShow = (event) => {
+      if (!event.persisted) return;
+      if (paymentRef.current) void recoverPaymentNavigation({ restored: true });
+      else void syncBookingFromServer({ force: true });
+    };
+    window.addEventListener('pageshow', onPageShow);
+    return () => window.removeEventListener('pageshow', onPageShow);
+  }, [recoverPaymentNavigation, syncBookingFromServer]);
+
+  const handleManualSyncRetry = useCallback(() => {
+    if (paymentRef.current?.isNavigating()) {
+      void recoverPaymentNavigation();
+      return;
+    }
+    syncBookingFromServer({ force: true });
+  }, [recoverPaymentNavigation, syncBookingFromServer]);
 
   const handleInitialRetry = useCallback(() => {
     setState((prev) => ({
@@ -394,6 +469,61 @@ function BookingDetailContent({ bookingId }) {
     syncKey: state.syncVersion,
     scopeKey: bookingId,
   });
+
+  const handlePayment = async () => {
+    if (paymentRef.current || cancellingRef.current || syncInFlightRef.current ||
+      !countdown.isValid || !canPayBooking(booking?.status, bookingClockRef.current()) ||
+      cancelModalOpen || syncError) {
+      return;
+    }
+    const sessionGen = getCurrentAuthSessionGen();
+    const isScopeCurrent = () => isMountedRef.current &&
+      activeBookingIdRef.current === bookingId && getCurrentAuthSessionGen() === sessionGen;
+    const operation = createPaymentOperation(bookingClockRef.current, isScopeCurrent);
+    // Khóa trước await và vô hiệu hóa GET cũ để response trước POST không ghi đè trạng thái.
+    paymentRef.current = operation;
+    fetchSeqRef.current += 1;
+    activeFetchControllerRef.current?.abort();
+    activeFetchControllerRef.current = null;
+    setIsPaying(true);
+    setPaymentError(null);
+    let redirected = false;
+    try {
+      const data = await createBookingPayment(bookingId, { signal: operation.signal });
+      if (paymentRef.current !== operation || !operation.isCurrent()) return;
+      const url = validatePaymentUrl(data?.paymentUrl);
+      redirected = operation.redirect(() => window.location.assign(url), () => {
+        setNavigationState((prev) => prev === 'navigating' ? 'slow' : prev);
+      });
+      if (redirected) setNavigationState('navigating');
+    } catch (error) {
+      if (!isScopeCurrent() || paymentRef.current !== operation || isRequestCanceled(error, operation.signal)) return;
+      const status = error?.response?.status;
+      if (status === 401) {
+        handleUnauthorizedError(error, sessionGen);
+      } else if (status === 404 || status === 403) {
+        setState((prev) => ({ ...prev, booking: null, errorStatus: status }));
+      } else if (status === 409) {
+        paymentConflictRef.current = true;
+        deferredSyncRef.current = true;
+      } else {
+        // Không đưa URL hoặc nội dung lỗi gateway ra giao diện/log.
+        setPaymentError(error?.response || !error?.message?.startsWith('Đường dẫn thanh toán')
+          ? 'Không thể tạo thanh toán. Vui lòng kiểm tra kết nối và thử lại.'
+          : error.message);
+      }
+    } finally {
+      await settlePaymentOperation({
+        operation, paymentRef, redirected, isScopeCurrent,
+        onRelease: () => setIsPaying(false),
+        needsSync: () => deferredSyncRef.current || bookingClockRef.current() <= 0,
+        synchronize: async () => {
+          deferredSyncRef.current = false;
+          await syncBookingFromServer({ force: true });
+        },
+      });
+    }
+  };
 
   // Kiểm tra suất chiếu đã bắt đầu/đã qua hay chưa dựa trên startTime và serverTime
   const startTimeMs = booking?.startTime ? Date.parse(booking.startTime) : NaN;
@@ -467,7 +597,7 @@ function BookingDetailContent({ bookingId }) {
     (liveShowtimePassed.token === showtimeToken && liveShowtimePassed.passed);
 
   const handleOpenCancelModal = useCallback(() => {
-    if (cancellingRef.current || syncInFlightRef.current) {
+    if (cancellingRef.current || syncInFlightRef.current || paymentRef.current) {
       return;
     }
     setCancelError(null);
@@ -490,10 +620,14 @@ function BookingDetailContent({ bookingId }) {
     if (
       cancellingRef.current ||
       syncInFlightRef.current ||
+      paymentRef.current ||
       !isMountedRef.current
     ) {
       return;
     }
+
+    paymentConflictRef.current = false;
+    setPaymentError(null);
 
     // Vô hiệu hóa mọi GET cũ đang chạy để response cũ không ghi đè dữ liệu sau khi hủy
     fetchSeqRef.current += 1;
@@ -531,7 +665,8 @@ function BookingDetailContent({ bookingId }) {
       setCancelModalOpen(false);
       setCancelError(null);
       messageApi.success('Đã hủy đơn đặt vé thành công.');
-      await syncBookingFromServer({ force: true });
+      deferredSyncRef.current = false;
+      await syncBookingFromServer({ force: true, afterMutation: true });
     } catch (error) {
       if (
         !isMountedRef.current ||
@@ -576,7 +711,8 @@ function BookingDetailContent({ bookingId }) {
             'Đơn đặt vé không còn ở trạng thái có thể hủy. Đang cập nhật trạng thái mới nhất.'
           )
         );
-        await syncBookingFromServer({ force: true });
+        deferredSyncRef.current = false;
+        await syncBookingFromServer({ force: true, afterMutation: true });
         return;
       }
 
@@ -594,6 +730,10 @@ function BookingDetailContent({ bookingId }) {
         cancellingRef.current = false;
         if (isMountedRef.current) {
           setIsCancelling(false);
+          if (deferredSyncRef.current && getCurrentAuthSessionGen() === capturedSessionGen) {
+            deferredSyncRef.current = false;
+            void syncBookingFromServer({ force: true });
+          }
         }
       }
     }
@@ -664,7 +804,7 @@ function BookingDetailContent({ bookingId }) {
           </Link>
         </div>
 
-        <div className="mb-state-box mb-surface" role="alert">
+        <div className="mb-state-box mb-surface">
           <Alert
             type="error"
             showIcon
@@ -793,8 +933,8 @@ function BookingDetailContent({ bookingId }) {
               </div>
             )}
 
-            {syncError && (
-              <div role="alert">
+            {syncError && navigationState === 'idle' && (
+              <div>
                 <Alert
                   type="error"
                   showIcon
@@ -855,8 +995,8 @@ function BookingDetailContent({ bookingId }) {
           <Alert
             type="success"
             showIcon
-            title="Đã thanh toán"
-            description="Đơn đặt vé của bạn đã được thanh toán thành công."
+            title="Vé đã được xác nhận"
+            description={`Thanh toán thành công. Mã vé của bạn: ${booking.bookingCode}.`}
           />
         )}
 
@@ -939,25 +1079,49 @@ function BookingDetailContent({ bookingId }) {
           </div>
         )}
 
+        {isPending && countdown.isValid && countdown.remainingSeconds <= 60 && (
+          <Alert type="warning" showIcon title="Không đủ thời gian để bắt đầu thanh toán" description={PAYMENT_TIME_NOTICE} />
+        )}
+        {paymentError && booking.status !== 'Paid' &&
+          !(paymentError === PAYMENT_TIME_NOTICE && isPending && countdown.isValid && countdown.remainingSeconds <= 60) &&
+          <Alert type="warning" showIcon title={paymentError} />}
+        {['slow', 'recovering', 'error'].includes(navigationState) && (
+          <Alert type={navigationState === 'error' ? 'error' : 'warning'} showIcon
+            title={navigationState === 'error' ? 'Chưa thể kiểm tra lại đơn' : navigationState === 'recovering'
+              ? 'Đang kiểm tra lại trạng thái đơn' : 'Chuyển tới VNPay lâu hơn dự kiến'}
+            description={navigationState === 'error'
+              ? (syncError || 'Chưa xác nhận được trạng thái từ máy chủ. Thanh toán và hủy đơn vẫn đang khóa. Vui lòng thử lại.')
+              : 'Thanh toán và hủy đơn đang tạm khóa. Bạn có thể yêu cầu dừng chuyển hướng và kiểm tra lại đơn; thao tác này không bảo đảm mọi xử lý điều hướng hoặc thanh toán đã dừng.'}
+            action={<Button onClick={() => { void recoverPaymentNavigation(); }}
+              loading={navigationState === 'recovering'} disabled={navigationState === 'recovering' || isSyncingStatus}>
+              Dừng chuyển hướng và kiểm tra lại đơn
+            </Button>} />
+        )}
         <div className="mb-booking-actions">
           {isPending && (
             <>
               <div className="mb-booking-pay-wrap">
-                <Button type="primary" size="large" disabled>
+                <Button type="primary" size="large" onClick={handlePayment}
+                  loading={isPaying}
+                  disabled={isPaying || isCancelling || isSyncingStatus || cancelModalOpen ||
+                    !countdown.isValid || !canPayBooking(booking.status, countdown.remainingSeconds * 1000) || Boolean(syncError)}>
                   Thanh toán
                 </Button>
-                <span className="mb-booking-soon-badge">Sắp có</span>
               </div>
 
               <Button
                 danger
                 size="large"
                 onClick={handleOpenCancelModal}
-                disabled={isCancelling || isSyncingStatus}
+                disabled={isCancelling || isSyncingStatus || isPaying}
               >
                 Hủy đơn
               </Button>
             </>
+          )}
+
+          {booking.status === 'Paid' && (
+            <Link to="/my-tickets" className="mb-btn mb-btn--primary">Vé của tôi</Link>
           )}
 
           {isCancelledOrExpired && !isShowtimePast && reliableShowtimeId && (

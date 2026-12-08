@@ -7,7 +7,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { sanitizeRedirectPath } from '../utils/redirect';
 import './MainLayout.css';
 
-const DESKTOP_MEDIA_QUERY = '(min-width: 768px)';
+const DESKTOP_MEDIA_QUERY = '(min-width: 1024px)';
 
 function subscribeDesktopMedia(callback) {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
@@ -83,7 +83,7 @@ export function MainLayout() {
 
   const mobileMenuOpen = !isDesktop && menuOpen;
 
-  // Khi mở rộng màn hình sang Tablet/Desktop (>= 768px), xóa trạng thái mở
+  // Khi mở rộng màn hình sang Desktop (>= 1024px), xóa trạng thái mở
   useEffect(() => {
     if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') {
       return undefined;
@@ -172,6 +172,11 @@ export function MainLayout() {
                 Phim đang chiếu
               </NavLink>
 
+              {isAuthenticated && user?.roles?.includes('Customer') && (
+                <NavLink to="/my-tickets" className={getNavLinkClass}>Vé của tôi</NavLink>
+              )}
+              <NavLink to="/settings" className={getNavLinkClass}>Cài đặt</NavLink>
+
               {isAuthenticated ? (
                 <div className="mb-header__auth-group">
                   <span
@@ -242,6 +247,9 @@ export function MainLayout() {
 
             {isAuthenticated ? (
               <div className="mb-mobile-drawer__auth">
+                {user?.roles?.includes('Customer') && (
+                  <NavLink to="/my-tickets" className={getNavLinkClass} onClick={closeMobileMenu}>Vé của tôi</NavLink>
+                )}
                 <span className="mb-mobile-drawer__user">
                   Xin chào, <strong>{displayUserName}</strong>
                 </span>
@@ -271,6 +279,7 @@ export function MainLayout() {
                 </NavLink>
               </div>
             )}
+            <NavLink to="/settings" className={getNavLinkClass} onClick={closeMobileMenu}>Cài đặt</NavLink>
           </nav>
         </div>
       </div>

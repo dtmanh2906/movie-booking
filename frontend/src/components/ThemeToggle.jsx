@@ -56,7 +56,7 @@ export function ThemeToggle() {
     : 'Đang bật chế độ sáng — nhấn để chuyển sang chế độ tối';
 
   return (
-    <Tooltip title={tooltipText}>
+    <Tooltip title={tooltipText} placement="bottomRight">
       <Button
         type="default"
         onClick={toggleTheme}
