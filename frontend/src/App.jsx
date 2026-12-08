@@ -1,6 +1,7 @@
-import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { AuthProvider } from './contexts/AuthContext';
+import { AdminLayout } from './layouts/AdminLayout';
 import { MainLayout } from './layouts/MainLayout';
 import { BookingDetailPage } from './pages/BookingDetailPage';
 import { HomePage } from './pages/HomePage';
@@ -12,6 +13,8 @@ import { SeatSelectionPage } from './pages/SeatSelectionPage';
 import { PaymentResultPage } from './pages/PaymentResultPage';
 import { MyTicketsPage } from './pages/MyTicketsPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { AdminMoviesPage } from './pages/admin/AdminMoviesPage';
+import { AdminShowtimesPage } from './pages/admin/AdminShowtimesPage';
 import { ThemeProvider } from './styles/ThemeContext';
 
 /**
@@ -40,6 +43,24 @@ function App() {
                   </ProtectedRoute>
                 }
               />
+              <Route path="*" element={<NotFoundPage />} />
+            </Route>
+
+            <Route
+              path="/admin"
+              element={
+                <ProtectedRoute
+                  requiredRole="Admin"
+                  unauthorizedRedirectTo="/"
+                  unauthorizedNotice="Bạn không có quyền truy cập khu vực quản trị."
+                >
+                  <AdminLayout />
+                </ProtectedRoute>
+              }
+            >
+              <Route index element={<Navigate to="/admin/movies" replace />} />
+              <Route path="movies" element={<AdminMoviesPage />} />
+              <Route path="showtimes" element={<AdminShowtimesPage />} />
               <Route path="*" element={<NotFoundPage />} />
             </Route>
           </Routes>

@@ -1,10 +1,22 @@
 const VIETNAM_TIME_ZONE = 'Asia/Ho_Chi_Minh';
+export const VIETNAM_UTC_OFFSET_MS = 7 * 60 * 60 * 1000;
 
 const vnDatePartsFormatter = new Intl.DateTimeFormat('en-CA', {
   timeZone: VIETNAM_TIME_ZONE,
   year: 'numeric',
   month: '2-digit',
   day: '2-digit',
+});
+
+const vnDateTimeInputFormatter = new Intl.DateTimeFormat('en-CA', {
+  timeZone: VIETNAM_TIME_ZONE,
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hour12: false,
+  hourCycle: 'h23',
 });
 
 const vnWeekdayShortFormatter = new Intl.DateTimeFormat('vi-VN', {
@@ -56,6 +68,44 @@ export function getTodayVietnamDateString(now = new Date()) {
   }
 
   return `${year}-${month}-${day}`;
+}
+
+/**
+ * Lấy chuỗi YYYY-MM-DD theo múi giờ Việt Nam (GMT+7) cộng thêm offsetDays ngày,
+ * không phụ thuộc múi giờ của thiết bị chạy trình duyệt.
+ */
+export function getVietnamDateStringWithOffset(offsetDays = 0, now = new Date()) {
+  const todayStr = getTodayVietnamDateString(now);
+  const [year, month, day] = todayStr.split('-').map(Number);
+  const safeOffset = Number.isFinite(offsetDays) ? Math.trunc(offsetDays) : 0;
+  // Dùng 12:00 UTC để cộng trừ ngày lịch an toàn, không bị lệch biên múi giờ
+  const shiftedNoonUtc = new Date(Date.UTC(year, month - 1, day + safeOffset, 12, 0, 0));
+  return getTodayVietnamDateString(shiftedNoonUtc);
+}
+
+/**
+ * Định dạng một mốc thời gian (Date/timestamp) sang chuỗi YYYY-MM-DDTHH:mm
+ * theo múi giờ Việt Nam (GMT+7) cho input datetime-local.
+ */
+export function formatDateToVietnamDateTimeInput(date) {
+  const target = date instanceof Date ? date : new Date(date);
+  if (Number.isNaN(target.getTime())) {
+    return '';
+  }
+
+  const parts = vnDateTimeInputFormatter.formatToParts(target);
+  const year = parts.find((p) => p.type === 'year')?.value;
+  const month = parts.find((p) => p.type === 'month')?.value;
+  const day = parts.find((p) => p.type === 'day')?.value;
+  const rawHour = parts.find((p) => p.type === 'hour')?.value;
+  const minute = parts.find((p) => p.type === 'minute')?.value;
+
+  if (!year || !month || !day || !rawHour || !minute) {
+    return '';
+  }
+
+  const hour = rawHour === '24' ? '00' : rawHour;
+  return `${year}-${month}-${day}T${hour}:${minute}`;
 }
 
 /**
