@@ -1,0 +1,149 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop, main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_NOLOGO: '1'
+      # Chỉ dùng cho SQL container tạm của CI, không phải thông tin môi trường thật.
+      TEST_DB_CONNECTION: 'Server=tcp:127.0.0.1,1433;Database=CinemaBookingTest;User Id=sa;Password=Ci_SQL_Only_2026!Pass;Encrypt=True;TrustServerCertificate=True'
+    services:
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        env:
+          ACCEPT_EULA: 'Y'
+          MSSQL_PID: Developer
+          MSSQL_SA_PASSWORD: 'Ci_SQL_Only_2026!Pass'
+        ports:
+          - 1433:1433
+        # $MSSQL_SA_PASSWORD được shell TRONG container mở rộng, không dùng expression env ở options.
+        options: >-
+          --health-cmd "SQLCMDPASSWORD=$MSSQL_SA_PASSWORD /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b -Q 'SELECT 1' -o /dev/null"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 24
+          --health-start-period 20s
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Set up .NET SDK
+        id: dotnet
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+
+      # Chọn đúng SDK vừa cài dù runner có sẵn SDK major cao hơn; không đổi file của repo.
+      - name: Select installed SDK
+        env:
+          CI_DOTNET_VERSION: ${{ steps.dotnet.outputs.dotnet-version }}
+        run: |
+          printf '{"sdk":{"version":"%s"}}\n' "$CI_DOTNET_VERSION" > global.json
+          dotnet --version
+
+      - name: Verify SQL Server is ready
+        env:
+          SQL_CONTAINER_ID: ${{ job.services.sqlserver.id }}
+        run: >-
+          docker exec "$SQL_CONTAINER_ID" sh -c
+          'SQLCMDPASSWORD="$MSSQL_SA_PASSWORD" /opt/mssql-tools18/bin/sqlcmd -S localhost -U sa -C -b -Q "SELECT 1" -o /dev/null'
+
+      - name: Restore
+        run: dotnet restore CinemaBooking.slnx
+
+      - name: Build Release
+        run: dotnet build CinemaBooking.slnx --configuration Release --no-restore
+
+      - name: Run all backend tests against SQL Server
+        run: >-
+          dotnet test tests/CinemaBooking.Tests/CinemaBooking.Tests.csproj
+          --configuration Release --no-build --no-restore
+          --logger "console;verbosity=normal"
+          --logger "trx;LogFileName=backend.trx"
+          --results-directory TestResults
+
+      - name: Verify test counts and required concurrency tests
+        run: |
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+
+          root = ET.parse("TestResults/backend.trx").getroot()
+          ns = {"t": "http://microsoft.com/schemas/VisualStudio/TeamTest/2010"}
+          counters = root.find("t:ResultSummary/t:Counters", ns)
+          if counters is None:
+              raise SystemExit("Missing test counters")
+          counts = {key: int(counters.get(key, "0")) for key in
+                    ("total", "executed", "passed", "failed", "notExecuted")}
+          print("Backend test counts:", counts)
+          if not (counts["total"] > 0 and counts["total"] == counts["executed"] == counts["passed"]
+                  and counts["failed"] == 0 and counts["notExecuted"] == 0):
+              raise SystemExit("All discovered backend tests must execute and pass; no skips allowed")
+          results = {result.get("testName"): result.get("outcome")
+                     for result in root.findall("t:Results/t:UnitTestResult", ns)}
+          required = (
+              "CinemaBooking.Tests.BookingConcurrencyTests.ConcurrentBooking_20UsersSameSeat_OnlyOneSucceeds",
+              "CinemaBooking.Tests.BookingConcurrencyTests.ConcurrentBooking_OverlappingSeats_OnlyOneBookingCommitted",
+              "CinemaBooking.Tests.PublicAuthorizationRegressionTests.Booking_ConcurrentHttpRequestsForSameSeat_ExactlyOne201AndOthers409",
+          )
+          for name in required:
+              outcome = results.get(name)
+              print(f"Required: {name}: {outcome or 'MISSING'}")
+              if outcome != "Passed":
+                  raise SystemExit("Required concurrency test missing, skipped or failed")
+          PY
+
+  frontend:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Build
+        run: npm run build
+
+  docker-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Build backend image
+        run: docker build --file Dockerfile --tag moviebooking-api:ci .
+
+      - name: Build frontend image
+        run: docker build --file frontend/Dockerfile --tag moviebooking-web:ci frontend
