@@ -2,9 +2,16 @@
 **/obj/
 .git/
 .gitignore
-.env
-.env.*
-!.env.example
+**/.env
+**/.env.*
+**/secrets.json
+**/*.key
+**/*.pem
+**/*.pfx
+**/*.p12
+**/*.user
+**/*.pubxml
+**/*.publishsettings
 **/node_modules/
 **/dist/
 .vs/
@@ -17,3 +24,6 @@ artifacts/
 # Local documentation and AI instructions
 AGENTS.md
 docs/
+.agents/
+.codex/
+.aws/

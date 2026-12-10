@@ -1,0 +1,38 @@
+# Dependencies và sản phẩm build cục bộ
+node_modules/
+dist/
+dist-ssr/
+
+# Git và biến môi trường cục bộ (tránh làm rò rỉ VITE_API_URL local vào bundle Docker)
+.git/
+.gitignore
+.env
+.env.*
+*.local
+
+# Logs và coverage
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+coverage/
+.nyc_output/
+
+# Các file không cần thiết cho bước build production trong Docker
+tests/
+docs/
+README.md
+eslint.config.js
+Dockerfile
+.dockerignore
+
+# Cấu hình editor và file hệ điều hành
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.swp
+*.swo

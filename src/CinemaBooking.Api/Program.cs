@@ -126,6 +126,8 @@ builder.Services.AddValidatorsFromAssemblyContaining<
 // Đăng ký bộ xử lý lỗi toàn cục
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
+builder.Services.AddHealthChecks();
+builder.Services.AddTrustedForwardedHeaders(builder.Configuration);
 
 // Đăng ký Service quản lý thể loại và phim
 builder.Services.AddScoped<IGenreService, GenreService>();
@@ -152,12 +154,7 @@ var jwt = builder.Configuration
     .Get<JwtOptions>() ?? new JwtOptions();
 
 // Kiểm tra khóa bí mật trước khi ứng dụng chạy
-if (string.IsNullOrWhiteSpace(jwt.Key) ||
-    Encoding.UTF8.GetByteCount(jwt.Key) < 32)
-{
-    throw new InvalidOperationException(
-        "Thiếu Jwt:Key hoặc khóa JWT quá ngắn.");
-}
+jwt.ValidateSigningKey();
 
 // Cấu hình JWT Authentication
 builder.Services
@@ -222,6 +219,7 @@ _ = app.Services.GetRequiredService<IOptions<VnPayOptions>>().Value;
 
 // Xử lý exception toàn cục
 app.UseExceptionHandler();
+app.UseForwardedHeaders();
 
 // Cấu hình tài liệu API
 if (app.Environment.IsDevelopment())
@@ -230,7 +228,10 @@ if (app.Environment.IsDevelopment())
     app.MapScalarApiReference().AllowAnonymous();
 }
 
-app.UseHttpsRedirection();
+if (!app.Environment.IsDevelopment() && !app.Environment.IsEnvironment("Testing"))
+{
+    app.UseHttpsRedirection();
+}
 
 app.UseCors(CorsPolicy);
 
@@ -239,13 +240,11 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 app.MapControllers();
+app.MapHealthChecks("/health")
+    .WithMetadata(new HttpMethodMetadata([HttpMethods.Get]))
+    .AllowAnonymous();
 
-// Khởi tạo database trong môi trường Development và Testing
-if (app.Environment.IsDevelopment() ||
-    app.Environment.IsEnvironment("Testing"))
-{
-    await app.InitializeDatabaseAsync();
-}
+await app.InitializeDatabaseAsync();
 
 app.Run();
 
