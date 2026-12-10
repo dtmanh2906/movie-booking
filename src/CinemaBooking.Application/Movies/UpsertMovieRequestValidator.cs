@@ -52,19 +52,50 @@ public class UpsertMovieRequestValidator
 
         RuleFor(x => x.BannerUrl)
             .MaximumLength(255)
-            .Must(BeEmptyOrHttpUrl)
-            .WithMessage("Banner phải là đường dẫn http hoặc https hợp lệ.");
+            .Must(BeEmptyOrSafeImageUrl)
+            .WithMessage("Banner phải là URL http/https hoặc đường dẫn ảnh nội bộ an toàn bắt đầu bằng /.");
 
         RuleFor(x => x.PosterUrl)
             .MaximumLength(255)
-            .Must(BeEmptyOrHttpUrl)
-            .WithMessage("Poster phải là đường dẫn http hoặc https hợp lệ.");
+            .Must(BeEmptyOrSafeImageUrl)
+            .WithMessage("Poster phải là URL http/https hoặc đường dẫn ảnh nội bộ an toàn bắt đầu bằng /.");
 
         RuleFor(x => x.TrailerUrl)
             .MaximumLength(255)
             .Must(BeEmptyOrHttpUrl)
             .WithMessage("Trailer phải là đường dẫn http hoặc https hợp lệ.");
     }
+
+    private static bool BeEmptyOrSafeImageUrl(string? value)
+    {
+        if (value is null)
+            return true;
+
+        // Kiểm tra trước Trim để không bỏ qua ký tự điều khiển ở hai đầu URL.
+        if (HasUnsafeCharacters(value))
+            return false;
+
+        if (string.IsNullOrWhiteSpace(value))
+            return true;
+
+        var trimmed = value.Trim();
+        if (trimmed.StartsWith('/'))
+        {
+            // Đường dẫn asset thuần: không //, traversal, percent-encoding, query hay fragment.
+            return trimmed[1..].Split('/').All(segment =>
+                segment.Length > 0 && segment is not "." and not ".."
+                && segment.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_' or '.'));
+        }
+
+        return !HasUnsafeCharacters(Uri.UnescapeDataString(trimmed))
+            && Uri.TryCreate(trimmed, UriKind.Absolute, out var uri)
+            && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
+            && !string.IsNullOrEmpty(uri.Host)
+            && string.IsNullOrEmpty(uri.UserInfo);
+    }
+
+    private static bool HasUnsafeCharacters(string value)
+        => value.Any(c => char.IsControl(c) || c == '\\');
 
     // Chỉ chấp nhận URL http hoặc https
     private static bool BeEmptyOrHttpUrl(string? value)

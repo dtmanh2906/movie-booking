@@ -4,8 +4,17 @@ import {
   getVietnamDateStringWithOffset,
 } from './dateTime.js';
 import { extractApiErrorMessage } from './errorHelpers.js';
+import {
+  MAX_MOVIE_URL_LENGTH,
+  hasUnsafeUrlCharacters,
+  isValidImageUrl,
+} from './movieHelpers.js';
 
-export { formatDateToVietnamDateTimeInput, getVietnamDateStringWithOffset };
+export {
+  MAX_MOVIE_URL_LENGTH,
+  formatDateToVietnamDateTimeInput,
+  getVietnamDateStringWithOffset,
+};
 
 export const ADMIN_MOVIES_DEFAULT_PAGE_SIZE = 10;
 export const ADMIN_MOVIES_MAX_PAGE_SIZE = 50;
@@ -306,7 +315,37 @@ export function formatDateOnlyValue(value) {
 }
 
 /**
- * Kiểm tra URL tùy chọn đúng quy tắc UpsertMovieRequestValidator (rỗng hoặc http/https tuyệt đối).
+ * Kiểm tra PosterUrl / BannerUrl tùy chọn (dùng chung logic an toàn với movieHelpers.js
+ * và đồng bộ quy tắc đường dẫn ảnh nội bộ với UpsertMovieRequestValidator):
+ * - Cho phép null, rỗng hoặc chỉ khoảng trắng thường (vẫn từ chối ký tự điều khiển như \t, \r, \n).
+ * - Giữ giới hạn tối đa 255 ký tự.
+ * - Chấp nhận đường dẫn ảnh nội bộ an toàn bắt đầu bằng '/' (ví dụ /posters/filename.svg)
+ *   hoặc URL tuyệt đối hợp lệ (https://, hoặc http:// chỉ trên localhost/127.0.0.1/[::1]).
+ */
+export function isValidOptionalImageUrl(value) {
+  if (value === null || value === undefined) {
+    return true;
+  }
+  if (typeof value !== 'string') {
+    return false;
+  }
+  // Kiểm tra ký tự điều khiển/backslash trước khi trim để không bỏ lọt \t hoặc \n ở hai đầu
+  if (hasUnsafeUrlCharacters(value)) {
+    return false;
+  }
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return true;
+  }
+  if (trimmed.length > MAX_MOVIE_URL_LENGTH) {
+    return false;
+  }
+  return isValidImageUrl(value, { maxLength: MAX_MOVIE_URL_LENGTH });
+}
+
+/**
+ * Kiểm tra TrailerUrl tùy chọn đúng quy tắc UpsertMovieRequestValidator:
+ * chỉ chấp nhận rỗng hoặc URL http/https tuyệt đối (không chấp nhận đường dẫn tương đối bắt đầu bằng '/').
  */
 export function isValidOptionalHttpUrl(value) {
   if (value === null || value === undefined) {
@@ -318,6 +357,9 @@ export function isValidOptionalHttpUrl(value) {
   const trimmed = value.trim();
   if (!trimmed) {
     return true;
+  }
+  if (trimmed.length > MAX_MOVIE_URL_LENGTH) {
+    return false;
   }
   try {
     const parsed = new URL(trimmed);
