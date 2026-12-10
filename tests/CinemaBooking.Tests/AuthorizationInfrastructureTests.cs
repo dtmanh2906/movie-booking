@@ -35,6 +35,17 @@ public class AuthorizationInfrastructureTests(ApiFactory factory, ITestOutputHel
         using var client = AdminTestData.CreateClient(api);
         var endpoints = api.Services.GetRequiredService<EndpointDataSource>().Endpoints.Cast<RouteEndpoint>().ToArray();
         var infrastructure = endpoints.Where(e => e.Metadata.GetMetadata<Microsoft.AspNetCore.Mvc.Controllers.ControllerActionDescriptor>() is null).ToArray();
+        var health = Assert.Single(infrastructure, e => e.RoutePattern.RawText == "/health");
+        Assert.NotNull(health.Metadata.GetMetadata<IAllowAnonymous>());
+        using var healthResponse = await client.GetAsync("/health");
+        Assert.Equal(HttpStatusCode.OK, healthResponse.StatusCode);
+        Assert.Equal("Healthy", await healthResponse.Content.ReadAsStringAsync());
+        // Request sai method đi qua fallback JWT; dùng token để kiểm tra chính xác HTTP 405.
+        using var methodClient = AdminTestData.CreateClient(api);
+        await AdminTestData.AuthenticateAsync(api, methodClient, "Customer");
+        using var healthPost = await methodClient.PostAsync("/health", null);
+        Assert.Equal(HttpStatusCode.MethodNotAllowed, healthPost.StatusCode);
+        infrastructure = infrastructure.Where(e => e != health).ToArray();
         if (exposed)
         {
             Assert.NotEmpty(infrastructure);
@@ -57,7 +68,7 @@ public class AuthorizationInfrastructureTests(ApiFactory factory, ITestOutputHel
             Assert.Empty(infrastructure);
             // JWT giúp phân biệt route không tồn tại (404) với fallback chặn request (401).
             await AdminTestData.AuthenticateAsync(api, client, "Customer");
-            foreach (var route in new[] { "/openapi/v1.json", "/scalar/v1", "/health" })
+            foreach (var route in new[] { "/openapi/v1.json", "/scalar/v1" })
             {
                 using var response = await client.GetAsync(route);
                 Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);

@@ -30,25 +30,65 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: Development
       ASPNETCORE_HTTP_PORTS: "8080"
+      Database__AutoMigrate: ${Database__AutoMigrate:-true}
+      Database__Seed: ${Database__Seed:-true}
       Booking__ExpiryScanSeconds: ${Booking__ExpiryScanSeconds:-30}
       ConnectionStrings__DefaultConnection: "Server=sqlserver,1433;Database=CinemaBookingDb;User Id=sa;Password=${MSSQL_SA_PASSWORD:?Set password in .env};TrustServerCertificate=True"
 
       # Cau hinh JWT
-      Jwt__Key: ${JWT_KEY}
+      Jwt__Key: ${JWT_KEY:?Set JWT_KEY (at least 32 UTF-8 bytes) in .env}
 
       # Mat khau Admin cho Development
-      Seed__AdminPassword: ${ADMIN_PASSWORD}
+      Seed__AdminPassword: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in .env}
+
+      Cors__AllowedOrigins__0: ${CORS_WEB_ORIGIN:-http://localhost:3000}
+      Cors__AllowedOrigins__1: http://localhost:5173
+
+      # Chi tin Nginx web tren network rieng; khong bat trust-all forwarded headers.
+      ForwardedHeaders__KnownProxies__0: ${DOCKER_WEB_IP:-172.30.19.10}
 
       # Cau hinh VNPay Sandbox
       Payment__VnPay__TmnCode: "${VNPAY_TMN_CODE:?Set VNPAY_TMN_CODE in .env}"
       Payment__VnPay__HashSecret: "${VNPAY_HASH_SECRET:?Set VNPAY_HASH_SECRET in .env}"
-      Payment__VnPay__ReturnUrl: "${VNPAY_RETURN_URL:-http://localhost:5173/payment/result}"
+      Payment__VnPay__PayUrl: "${VNPAY_PAY_URL:-https://sandbox.vnpayment.vn/paymentv2/vpcpay.html}"
+      Payment__VnPay__ReturnUrl: "${VNPAY_RETURN_URL:-http://localhost:3000/payment/result}"
 
     ports:
       - "127.0.0.1:8080:8080"
+    healthcheck:
+      test: ["CMD", "curl", "--fail", "--silent", "--show-error", "--max-time", "3", "--output", "/dev/null", "http://127.0.0.1:8080/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 120s
     depends_on:
-      - sqlserver
+      sqlserver:
+        condition: service_healthy
+    networks:
+      - default
+      - proxy
+    restart: unless-stopped
+
+  web:
+    build:
+      context: ./frontend
+    image: moviebooking-web:dev
+    ports:
+      - "127.0.0.1:3000:80"
+    depends_on:
+      api:
+        condition: service_healthy
+        restart: true
+    networks:
+      proxy:
+        ipv4_address: ${DOCKER_WEB_IP:-172.30.19.10}
     restart: unless-stopped
 
 volumes:
   sqlserver_data:
+
+networks:
+  proxy:
+    ipam:
+      config:
+        - subnet: ${DOCKER_PROXY_SUBNET:-172.30.19.0/24}

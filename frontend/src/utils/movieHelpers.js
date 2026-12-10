@@ -68,7 +68,12 @@ const UNCLASSIFIED_AGE_RATING = {
   isClassified: false,
 };
 
+export const MAX_MOVIE_URL_LENGTH = 255;
+
 const LOCAL_DEV_HOSTNAMES = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+const SAFE_RELATIVE_IMAGE_SEGMENT_REGEX = /^[A-Za-z0-9._-]+$/;
+const ENCODED_UNSAFE_URL_CHAR_REGEX = /%(?:[01][0-9a-f]|7f|5c)/i;
 
 const YOUTUBE_ALLOWED_HOSTNAMES = new Set([
   'youtu.be',
@@ -79,23 +84,63 @@ const YOUTUBE_ALLOWED_HOSTNAMES = new Set([
   'www.youtube-nocookie.com',
 ]);
 
-function hasControlCharsOrBackslash(value) {
+/**
+ * Kiểm tra ký tự điều khiển (khớp char.IsControl của .NET: C0 0x00..0x1F, DEL+C1 0x7F..0x9F) hoặc backslash (\).
+ */
+export function hasUnsafeUrlCharacters(value) {
+  if (typeof value !== 'string') {
+    return false;
+  }
+
   for (let i = 0; i < value.length; i += 1) {
     const code = value.charCodeAt(i);
-    if (code <= 0x1f || code === 0x7f || code === 0x5c) {
+    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f) || code === 0x5c) {
       return true;
     }
   }
   return false;
 }
 
+function hasEncodedUnsafeUrlCharacters(value) {
+  if (ENCODED_UNSAFE_URL_CHAR_REGEX.test(value)) {
+    return true;
+  }
+
+  try {
+    return hasUnsafeUrlCharacters(decodeURIComponent(value));
+  } catch {
+    return false;
+  }
+}
+
 /**
- * Kiểm tra URL bên ngoài (ưu tiên HTTPS) hoặc đường dẫn nội bộ hợp lệ.
- * Cho phép HTTP chỉ với host phát triển cục bộ (localhost / 127.0.0.1 / [::1]).
- * Kiểm tra ký tự điều khiển trên rawUrl gốc trước khi trim.
+ * Kiểm tra đường dẫn ảnh nội bộ an toàn (đồng bộ với UpsertMovieRequestValidator):
+ * - Phải bắt đầu bằng dấu '/'
+ * - Không chấp nhận '/', '//', đoạn rỗng, '.' hoặc '..'
+ * - Mỗi đoạn chỉ gồm chữ ASCII, chữ số, '-', '_', '.' (chặn percent-encoding, query và fragment).
  */
-function parseSafeHttpUrl(rawUrl) {
-  if (typeof rawUrl !== 'string' || hasControlCharsOrBackslash(rawUrl)) {
+export function isSafeRelativeImagePath(trimmedValue) {
+  if (typeof trimmedValue !== 'string' || !trimmedValue.startsWith('/')) {
+    return false;
+  }
+
+  const segments = trimmedValue.slice(1).split('/');
+  return segments.every(
+    (segment) =>
+      segment.length > 0 &&
+      segment !== '.' &&
+      segment !== '..' &&
+      SAFE_RELATIVE_IMAGE_SEGMENT_REGEX.test(segment)
+  );
+}
+
+/**
+ * Kiểm tra URL ảnh an toàn: đường dẫn nội bộ hợp lệ bắt đầu bằng '/' hoặc URL tuyệt đối HTTPS
+ * (chỉ cho phép HTTP với host phát triển cục bộ: localhost / 127.0.0.1 / [::1]).
+ * Kiểm tra ký tự điều khiển/backslash trên rawUrl gốc trước khi trim và chặn percent-encoding nguy hiểm.
+ */
+function parseSafeHttpUrl(rawUrl, { maxLength = null } = {}) {
+  if (typeof rawUrl !== 'string' || hasUnsafeUrlCharacters(rawUrl)) {
     return null;
   }
 
@@ -104,18 +149,26 @@ function parseSafeHttpUrl(rawUrl) {
     return null;
   }
 
-  // Từ chối protocol-relative URL (//evil.com)
-  if (trimmed.startsWith('//')) {
+  if (maxLength !== null && trimmed.length > maxLength) {
     return null;
   }
 
-  // Cho phép đường dẫn nội bộ hợp lệ bắt đầu bằng dấu "/"
+  // Đường dẫn ảnh nội bộ bắt đầu bằng '/' phải khớp quy tắc asset thuần (tự động chặn '//' và traversal)
   if (trimmed.startsWith('/')) {
+    if (!isSafeRelativeImagePath(trimmed)) {
+      return null;
+    }
+
     return {
       isRelative: true,
       href: trimmed,
       parsed: null,
     };
+  }
+
+  // Chặn ký tự điều khiển / backslash dạng percent-encoding (ví dụ %0d%0a, %5c) trên URL tuyệt đối
+  if (hasEncodedUnsafeUrlCharacters(trimmed)) {
+    return null;
   }
 
   let parsed;
@@ -125,8 +178,8 @@ function parseSafeHttpUrl(rawUrl) {
     return null;
   }
 
-  // Từ chối URL chứa thông tin đăng nhập gây hiểu nhầm (user:pass@host)
-  if (parsed.username !== '' || parsed.password !== '') {
+  // Từ chối URL thiếu host hoặc chứa thông tin đăng nhập gây hiểu nhầm (user:pass@host)
+  if (!parsed.hostname || parsed.username !== '' || parsed.password !== '') {
     return null;
   }
 
@@ -170,17 +223,17 @@ export function getAgeRatingMeta(ageRating) {
 }
 
 /**
- * Kiểm tra URL hợp lệ cho ảnh poster/banner.
+ * Kiểm tra URL hợp lệ cho ảnh poster/banner (không rỗng).
  */
-export function isValidImageUrl(url) {
-  return parseSafeHttpUrl(url) !== null;
+export function isValidImageUrl(url, options) {
+  return parseSafeHttpUrl(url, options) !== null;
 }
 
 /**
- * Chuẩn hóa URL ảnh an toàn (trả về null nếu không hợp lệ).
+ * Chuẩn hóa URL ảnh an toàn (trả về null nếu không hợp lệ; giữ nguyên đường dẫn nội bộ tương đối).
  */
-export function normalizeSafeImageUrl(url) {
-  const safe = parseSafeHttpUrl(url);
+export function normalizeSafeImageUrl(url, options) {
+  const safe = parseSafeHttpUrl(url, options);
   return safe ? safe.href : null;
 }
 

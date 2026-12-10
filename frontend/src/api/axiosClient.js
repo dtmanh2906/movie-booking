@@ -6,12 +6,22 @@ import {
   readAuthSession,
 } from '../utils/authStorage';
 
+// Chuẩn hóa base URL từ biến môi trường Vite: bỏ khoảng trắng và dấu '/' cuối.
+// Khi VITE_API_URL rỗng (ví dụ chạy trong Docker sau Nginx), trả '' để Axios gọi tương đối /api/... cùng origin.
+export function normalizeApiBaseUrl(rawUrl) {
+  if (typeof rawUrl !== 'string') {
+    return '';
+  }
+
+  return rawUrl.trim().replace(/\/+$/, '');
+}
+
 // Đọc URL API từ biến môi trường Vite (không viết cứng địa chỉ máy chủ trong code)
-const apiBaseUrl = import.meta.env.VITE_API_URL || '';
+const apiBaseUrl = normalizeApiBaseUrl(import.meta.env.VITE_API_URL);
 
 if (import.meta.env.DEV && !apiBaseUrl) {
   console.warn(
-    'Thiếu biến môi trường VITE_API_URL. Hãy sao chép .env.example thành .env.'
+    'VITE_API_URL đang rỗng — request /api sẽ đi theo đường dẫn tương đối cùng origin (qua Vite proxy về http://localhost:5080 khi dev). Hãy cấu hình .env nếu API chạy ở cổng khác.'
   );
 }
 

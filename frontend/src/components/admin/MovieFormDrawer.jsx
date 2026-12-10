@@ -13,17 +13,24 @@ import { createAdminMovie, updateAdminMovie } from '../../api/adminApi';
 import {
   AGE_RATING_OPTIONS,
   ALLOWED_AGE_RATINGS,
+  MAX_MOVIE_URL_LENGTH,
   buildUpsertMovieRequest,
   createSubmitLock,
   formatAdminErrorMessage,
   isValidDateOnlyString,
   isValidMovieDuration,
   isValidOptionalHttpUrl,
+  isValidOptionalImageUrl,
   mapMovieDtoToUpsertRequest,
   mapValidationProblemToFormFields,
 } from '../../utils/adminHelpers';
 import { getTodayVietnamDateString } from '../../utils/dateTime';
-import { isRequestCanceled, translateGenreName } from '../../utils/movieHelpers';
+import {
+  hasUnsafeUrlCharacters,
+  isRequestCanceled,
+  normalizeSafeImageUrl,
+  translateGenreName,
+} from '../../utils/movieHelpers';
 
 const MOVIE_FORM_FIELDS = [
   'title',
@@ -61,6 +68,34 @@ function createDefaultMovieFormValues() {
   };
 }
 
+function ImageUrlPreview({ url, label, variant }) {
+  const safeUrl = normalizeSafeImageUrl(url, { maxLength: MAX_MOVIE_URL_LENGTH });
+  const [failedSrc, setFailedSrc] = useState(null);
+
+  if (!safeUrl) {
+    return null;
+  }
+
+  const failed = failedSrc === safeUrl;
+
+  return (
+    <div className={`mb-admin-image-preview mb-admin-image-preview--${variant}`}>
+      {failed ? (
+        <span className="mb-admin-image-preview__fallback">
+          Không tải được ảnh xem trước {label.toLowerCase()}.
+        </span>
+      ) : (
+        <img
+          src={safeUrl}
+          alt={`Xem trước ${label.toLowerCase()}`}
+          className="mb-admin-image-preview__img"
+          onError={() => setFailedSrc(safeUrl)}
+        />
+      )}
+    </div>
+  );
+}
+
 /**
  * Drawer thêm mới / chỉnh sửa phim cho Admin.
  * Khớp đầy đủ 14 trường UpsertMovieRequest và quy tắc UpsertMovieRequestValidator.
@@ -77,6 +112,8 @@ export function MovieFormDrawer({
   onSaved,
 }) {
   const [form] = Form.useForm();
+  const watchedPosterUrl = Form.useWatch('posterUrl', form);
+  const watchedBannerUrl = Form.useWatch('bannerUrl', form);
   const submitLockRef = useRef(createSubmitLock());
   const abortControllerRef = useRef(null);
   const alertRef = useRef(null);
@@ -206,17 +243,50 @@ export function MovieFormDrawer({
     label: translateGenreName(genre.name),
   }));
 
-  const validateOptionalUrl = (label) => (_, value) => {
+  // Kiểm tra PosterUrl / BannerUrl trên chuỗi gốc trước khi trim để không bỏ lọt ký tự điều khiển ở hai đầu.
+  const validateOptionalImageUrl = (label) => (_, value) => {
+    if (value === null || value === undefined || value === '') {
+      return Promise.resolve();
+    }
+    const raw = String(value);
+    if (hasUnsafeUrlCharacters(raw)) {
+      return Promise.reject(
+        new Error(`${label} chứa ký tự không hợp lệ.`)
+      );
+    }
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      return Promise.resolve();
+    }
+    if (trimmed.length > MAX_MOVIE_URL_LENGTH) {
+      return Promise.reject(
+        new Error(`${label} tối đa ${MAX_MOVIE_URL_LENGTH} ký tự.`)
+      );
+    }
+    if (!isValidOptionalImageUrl(raw)) {
+      return Promise.reject(
+        new Error(
+          `${label} phải là URL https hợp lệ (hoặc http trên localhost) hay đường dẫn ảnh nội bộ an toàn bắt đầu bằng / (ví dụ /posters/ten-phim.svg).`
+        )
+      );
+    }
+    return Promise.resolve();
+  };
+
+  // Giữ nguyên validation riêng cho TrailerUrl: chỉ chấp nhận URL http/https tuyệt đối, không cho đường dẫn tương đối.
+  const validateOptionalTrailerUrl = (_, value) => {
     if (!value || !String(value).trim()) {
       return Promise.resolve();
     }
     const trimmed = String(value).trim();
-    if (trimmed.length > 255) {
-      return Promise.reject(new Error(`${label} tối đa 255 ký tự.`));
+    if (trimmed.length > MAX_MOVIE_URL_LENGTH) {
+      return Promise.reject(
+        new Error(`Trailer tối đa ${MAX_MOVIE_URL_LENGTH} ký tự.`)
+      );
     }
     if (!isValidOptionalHttpUrl(trimmed)) {
       return Promise.reject(
-        new Error(`${label} phải là đường dẫn http hoặc https hợp lệ.`)
+        new Error('Trailer phải là đường dẫn http hoặc https hợp lệ.')
       );
     }
     return Promise.resolve();
@@ -536,35 +606,43 @@ export function MovieFormDrawer({
             name="posterUrl"
             label="Poster URL"
             className="mb-admin-form-grid__full"
-            rules={[{ validator: validateOptionalUrl('Poster') }]}
+            extra="Hỗ trợ đường dẫn ảnh nội bộ bắt đầu bằng / (ví dụ /posters/hanh-trinh-sao-bac.svg) hoặc URL https:// (tối đa 255 ký tự)."
+            rules={[{ validator: validateOptionalImageUrl('Poster') }]}
           >
             <Input
-              placeholder="https://example.com/poster.jpg (tùy chọn)"
-              maxLength={255}
+              placeholder="/posters/ten-phim.svg hoặc https://example.com/poster.jpg (tùy chọn)"
+              maxLength={MAX_MOVIE_URL_LENGTH}
             />
           </Form.Item>
+          <div className="mb-admin-form-grid__full">
+            <ImageUrlPreview url={watchedPosterUrl} label="Poster" variant="poster" />
+          </div>
 
           <Form.Item
             name="bannerUrl"
             label="Banner URL"
             className="mb-admin-form-grid__full"
-            rules={[{ validator: validateOptionalUrl('Banner') }]}
+            extra="Hỗ trợ đường dẫn ảnh nội bộ bắt đầu bằng / hoặc URL https:// (tối đa 255 ký tự)."
+            rules={[{ validator: validateOptionalImageUrl('Banner') }]}
           >
             <Input
-              placeholder="https://example.com/banner.jpg (tùy chọn)"
-              maxLength={255}
+              placeholder="/posters/ten-phim-banner.svg hoặc https://example.com/banner.jpg (tùy chọn)"
+              maxLength={MAX_MOVIE_URL_LENGTH}
             />
           </Form.Item>
+          <div className="mb-admin-form-grid__full">
+            <ImageUrlPreview url={watchedBannerUrl} label="Banner" variant="banner" />
+          </div>
 
           <Form.Item
             name="trailerUrl"
             label="Trailer URL"
             className="mb-admin-form-grid__full"
-            rules={[{ validator: validateOptionalUrl('Trailer') }]}
+            rules={[{ validator: validateOptionalTrailerUrl }]}
           >
             <Input
               placeholder="https://www.youtube.com/watch?v=... (tùy chọn)"
-              maxLength={255}
+              maxLength={MAX_MOVIE_URL_LENGTH}
             />
           </Form.Item>
         </div>
